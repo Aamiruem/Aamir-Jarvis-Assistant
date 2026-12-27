@@ -1747,27 +1747,18 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
 @media (prefers-reduced-motion: reduce) { .chat-bot.pulse { animation: none; box-shadow: 0 0 0 4px #38e1ff; } }
 
 /* ===================== Brand + phone navigation (2026-11-20) =====================
-   One logo + name everywhere (<Brand />, ui.jsx): a bold, bright gradient wordmark that reads on
-   dark and light. Phones: logo in the top bar, search as an icon, and a bottom bar of
+   One logo + name everywhere (<Brand />, ui.jsx). Phones: logo in the top bar, search as an icon, and a bottom bar of
    Home · Chat · Talk (voice) · Tasks · More with large touch targets. */
 .az-brand { display: inline-flex; align-items: center; gap: calc(var(--bs) * 0.34); line-height: 1; white-space: nowrap; }
 .az-brand-logo {
   width: var(--bs); height: var(--bs); flex: none; border-radius: calc(var(--bs) * 0.26);
-  box-shadow: 0 4px 16px rgba(79, 107, 255, 0.5), 0 0 22px rgba(0, 229, 255, 0.28);
 }
-.az-brand-name {
-  font: 700 calc(var(--bs) * 0.7)/1.05 var(--font-display, 'Space Grotesk', Inter, sans-serif); letter-spacing: -0.02em;
-  background: linear-gradient(95deg, #ffffff 0%, #8ef3ff 36%, #aab8ff 66%, #eaa8ff 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0 10px rgba(0, 229, 255, 0.3));
-}
+/* The wordmark: one solid colour, set tight, so it stays sharp at every size and in both themes. */
+.az-brand-name { font: 700 calc(var(--bs) * 0.72)/1.05 var(--font-display, 'Space Grotesk', Inter, sans-serif); letter-spacing: -0.035em; color: var(--text); }
 .az-brand-tag {
-  align-self: flex-start; margin: calc(var(--bs) * -0.04) 0 0 calc(var(--bs) * -0.2); padding: 2px 5px; border-radius: 6px;
-  font: 800 max(9px, calc(var(--bs) * 0.29))/1.1 var(--font-sans, Inter, sans-serif); letter-spacing: 0.06em; color: #fff;
-  background: linear-gradient(135deg, #00c6ff, #9b3cff); box-shadow: 0 2px 8px rgba(155, 60, 255, 0.4);
+  margin-left: calc(var(--bs) * -0.1); padding: 3px 5px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  font: 700 max(9px, calc(var(--bs) * 0.3))/1 var(--font-sans, Inter, sans-serif); letter-spacing: 0.05em; color: var(--accent);
 }
-:root[data-theme='light'] .az-brand-name { background-image: linear-gradient(95deg, #0369a1 0%, #2454e6 45%, #6d35e8 75%, #a3179f 100%); filter: none; }
-:root[data-theme='light'] .az-brand-logo { box-shadow: 0 4px 14px rgba(79, 107, 255, 0.35); }
 .sb-brand, .topbar-brand { color: inherit; }
 
 /* Brighter, bolder sidebar text and group titles. */

@@ -1,12 +1,15 @@
 """Shared Claude client and request defaults (Anthropic Python SDK).
 
 Credentials: ANTHROPIC_API_KEY from .env, or an `ant auth login` profile. When there is no working
-Claude key and OPENAI_API_KEY is set, get_client() hands back an OpenAI stand-in with the same
-messages interface (app/llm/openai_shim.py), so every feature keeps working.
+Claude key and AI_GATEWAY_API_KEY or OPENAI_API_KEY is set, get_client() hands back a stand-in with
+the same messages interface (app/llm/openai_shim.py), so every feature keeps working.
 """
 import asyncio
+import json
 import os
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import anthropic
 from dotenv import dotenv_values
@@ -15,13 +18,19 @@ from app.config import settings
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-_client = None  # anthropic.AsyncAnthropic, or the OpenAI stand-in (openai_shim.AsyncOpenAIAsClaude)
-_client_for: tuple | None = None
+# The provider this request must use (the chat's model picker, or a switch after a failure).
+# None = decide from AI_PROVIDER and which keys work.
+_chosen: ContextVar[str | None] = ContextVar("azarvis_provider", default=None)
+
+_clients: dict[tuple, object] = {}  # (provider, key, ...) -> client; only the current one per provider is kept
 _env_seen: tuple = ()
 
 # Keys re-read from the .env files when they change (so `npm run set-key` works without a restart).
 # A real environment variable always wins over the file.
-_KEYS = {"ANTHROPIC_API_KEY": "anthropic_api_key", "OPENAI_API_KEY": "openai_api_key"}
+_KEYS = {
+    "ANTHROPIC_API_KEY": "anthropic_api_key", "OPENAI_API_KEY": "openai_api_key",
+    "AI_GATEWAY_API_KEY": "ai_gateway_api_key", "AI_GATEWAY_BASE_URL": "ai_gateway_base_url", "AI_GATEWAY_MODEL": "ai_gateway_model",
+}
 
 
 def _refresh_keys() -> None:
@@ -51,47 +60,103 @@ def _openai_key() -> str:
     return (settings.openai_api_key or "").strip()
 
 
-# --- Which AI answers: Claude, or OpenAI when there is no working Claude key -----------------
-# AI_PROVIDER=auto (default): Claude when its key works; OpenAI when the Claude key is missing,
-# rejected or out of credits and OPENAI_API_KEY is set. "anthropic" or "openai" forces one.
+def _gateway_key() -> str:
+    _refresh_keys()
+    return (settings.ai_gateway_api_key or "").strip()
+
+
+def key_of(which: str) -> str | None:
+    return {"anthropic": _current_key, "gateway": _gateway_key, "openai": _openai_key}[which]() or None
+
+
+def model_of(which: str) -> str:
+    return {"anthropic": settings.claude_model, "gateway": settings.ai_gateway_model, "openai": settings.openai_model}[which]
+
+
+def name_of(which: str) -> str:
+    return {"anthropic": "Claude", "gateway": settings.ai_gateway_name, "openai": "OpenAI"}[which]
+
+
+# --- Which AI answers ---------------------------------------------------------------------
+# AI_PROVIDER=auto (default): the first of Claude, the AI gateway and OpenAI whose key is set and
+# isn't known to be rejected or out of credits. Naming one ("anthropic", "gateway", "openai")
+# prefers it always.
+PROVIDERS = ("anthropic", "gateway", "openai")
 CLAUDE_UNUSABLE = {"no_key", "invalid_key", "no_credits"}
 
 
+def configured() -> list[str]:
+    return [p for p in PROVIDERS if key_of(p)]
+
+
+def _known(which: str) -> str:
+    entry = _status.get((which, key_of(which)))
+    return entry["status"] if entry else "unknown"
+
+
 def provider() -> str:
-    """"anthropic" | "openai": who answers requests right now."""
-    choice = (settings.ai_provider or "auto").lower()
-    has_openai = bool(_openai_key())
-    if choice == "openai" and has_openai:
-        return "openai"
-    if choice == "anthropic" or not has_openai:
+    """"anthropic" | "gateway" | "openai": who answers requests right now."""
+    have = configured()
+    for wanted in (_chosen.get(), (settings.ai_provider or "auto").lower()):
+        if wanted in have:
+            return wanted
+    if (settings.ai_provider or "").lower() == "anthropic" or not have:
         return "anthropic"
-    key = _current_key()
-    if not key:
-        return "openai"
-    known = _status[("anthropic", key)]["status"] if ("anthropic", key) in _status else "unknown"
-    return "openai" if known in CLAUDE_UNUSABLE else "anthropic"
+    return next((p for p in have if _known(p) not in CLAUDE_UNUSABLE), have[0])
+
+
+@contextmanager
+def using(which: str | None):
+    """Everything inside the block is answered by this provider (None = no preference)."""
+    token = _chosen.set(which)
+    try:
+        yield
+    finally:
+        _chosen.reset(token)
+
+
+def next_provider(tried: set[str]) -> str | None:
+    """Another provider to try after one failed. Only in automatic mode: a provider the owner
+    named in AI_PROVIDER is never silently replaced."""
+    if (settings.ai_provider or "auto").lower() != "auto":
+        return None
+    return next((p for p in configured() if p not in tried and _known(p) not in CLAUDE_UNUSABLE), None)
+
+
+def should_switch(e: Exception) -> bool:
+    """Is this the provider's problem (key, credits, limits, outage), so another one may work?"""
+    if _status_for(e):
+        return True
+    code = getattr(e, "status_code", None)
+    return isinstance(code, int) and (code in (402, 403, 408, 429) or code >= 500)
+
+
+def make_client(which: str, key: str | None):
+    if which == "anthropic":
+        return anthropic.AsyncAnthropic(**({"api_key": key} if key else {}))
+    from app.llm.openai_shim import AsyncOpenAIAsClaude
+    if which == "gateway":
+        return AsyncOpenAIAsClaude(key, base_url=settings.ai_gateway_base_url, model=settings.ai_gateway_model)
+    return AsyncOpenAIAsClaude(key)
 
 
 def get_client():
-    """The client for the provider in use. Both answer client.beta.messages.create / .stream."""
-    global _client, _client_for
+    """The client for the provider in use. All answer client.beta.messages.create / .stream."""
     which = provider()
-    key = _openai_key() if which == "openai" else _current_key()
-    if _client is None or _client_for != (which, key):
-        if which == "openai":
-            from app.llm.openai_shim import AsyncOpenAIAsClaude
-            _client = AsyncOpenAIAsClaude(key)
-        else:
-            _client = anthropic.AsyncAnthropic(**({"api_key": key} if key else {}))
-        _client_for = (which, key)
-    return _client
+    key = key_of(which)
+    ident = (which, key, settings.ai_gateway_base_url, settings.ai_gateway_model) if which == "gateway" else (which, key)
+    if ident not in _clients:
+        for old in [k for k in _clients if k[0] == which]:
+            del _clients[old]
+        _clients[ident] = make_client(which, key)
+    return _clients[ident]
 
 
 async def ready_client():
-    """get_client(), after making sure an unchecked Claude key really works when OpenAI could stand
-    in for it, so the first request after a restart doesn't fail on a rejected Claude key."""
+    """get_client(), after making sure an unchecked Claude key really works when another provider could
+    stand in for it, so the first request after a restart doesn't fail on a rejected Claude key."""
     key = _current_key()
-    if (settings.ai_provider or "auto").lower() == "auto" and key and _openai_key() and ("anthropic", key) not in _status:
+    if (settings.ai_provider or "auto").lower() == "auto" and not _chosen.get() and key and len(configured()) > 1 and ("anthropic", key) not in _status:
         await _check("anthropic", key)
     return get_client()
 
@@ -102,13 +167,12 @@ _status: dict[tuple, dict] = {}  # (provider, key) -> {"status", "at"}
 _checks: dict[str, asyncio.Task] = {}
 
 
-def note_api_error(e: Exception) -> None:
+def note_api_error(e: Exception, which: str | None = None) -> None:
     """Called when a real request fails, so /health shows the problem without another API call."""
     status = _status_for(e)
     if status:
-        which = provider()
-        key = _openai_key() if which == "openai" else _current_key()
-        _status[(which, key)] = {"status": status, "at": time.monotonic()}
+        which = which or provider()
+        _status[(which, key_of(which))] = {"status": status, "at": time.monotonic()}
 
 
 def _status_for(e: Exception) -> str | None:
@@ -128,11 +192,7 @@ def _status_for(e: Exception) -> str | None:
 
 async def _check(which: str, key: str) -> None:
     try:
-        if which == "openai":
-            from app.llm.openai_shim import AsyncOpenAIAsClaude
-            await AsyncOpenAIAsClaude(key).with_options(timeout=8, max_retries=0).models.list(limit=1)
-        else:
-            await anthropic.AsyncAnthropic(api_key=key).with_options(timeout=8, max_retries=0).models.list(limit=1)
+        await make_client(which, key).with_options(timeout=8, max_retries=0).models.list(limit=1)
         status = "ok"
     except Exception as e:  # noqa: BLE001 - any failure is reported, never raised
         status = _status_for(e) or "unknown"
@@ -152,25 +212,36 @@ def _status_of(which: str, key: str) -> str:
     return entry["status"] if entry else "unknown"
 
 
+def status_of(which: str) -> str:
+    key = key_of(which)
+    return _status_of(which, key) if key else "no_key"
+
+
 def key_status() -> str:
     """The AI key in use: "ok" | "no_key" | "invalid_key" | "no_credits" | "unreachable" | "unknown".
-    With a working OpenAI key standing in for a missing or rejected Claude key, that is "ok"."""
-    claude_key = _current_key()
-    claude = _status_of("anthropic", claude_key) if claude_key else "no_key"
-    if provider() == "openai" or (claude in CLAUDE_UNUSABLE and _openai_key()):
-        return _status_of("openai", _openai_key())
-    return claude
+    With a working stand-in for a missing or rejected Claude key, that is "ok"."""
+    claude = status_of("anthropic")  # also keeps the Claude check fresh while another provider answers
+    which = provider()
+    return claude if which == "anthropic" else status_of(which)
 
 
 def claude_key_status() -> str:
     """The Claude key alone (for the Command Center's provider list)."""
-    key = _current_key()
-    return _status_of("anthropic", key) if key else "no_key"
+    return status_of("anthropic")
 
 
 def openai_key_status() -> str:
-    key = _openai_key()
-    return _status_of("openai", key) if key else "no_key"
+    return status_of("openai")
+
+
+def gateway_key_status() -> str:
+    return status_of("gateway")
+
+
+def available_models() -> list[dict]:
+    """What the chat's model picker offers: every provider with a key, and which one answers now."""
+    now = provider()
+    return [{"id": p, "name": name_of(p), "model": model_of(p), "status": status_of(p), "active": p == now} for p in configured()]
 
 
 def base_params(max_tokens: int = 16000) -> dict:
@@ -192,14 +263,84 @@ def text_of(message) -> str:
     return "".join(b.text for b in message.content if b.type == "text")
 
 
+async def create_message(**params):
+    """One request, no streaming. When the provider fails for its own reasons (rejected key, credits,
+    limits, outage) and another one is set up, that one answers instead."""
+    await ready_client()
+    which, tried = provider(), set()
+    while True:
+        try:
+            with using(which):
+                client = get_client()
+            return await client.beta.messages.create(**params)
+        except Exception as e:
+            tried.add(which)
+            following = next_provider(tried) if should_switch(e) else None
+            note_api_error(e, which)
+            if following is None:
+                raise
+            which = following
+
+
 async def complete(prompt_content, system: str | None = None, max_tokens: int = 16000) -> str:
     """One-shot (non-agent) request. prompt_content is a string or a list of content blocks."""
     params = base_params(max_tokens)
     if system:
         params["system"] = system
-    response = await (await ready_client()).beta.messages.create(
-        messages=[{"role": "user", "content": prompt_content}], **params
-    )
+    response = await create_message(messages=[{"role": "user", "content": prompt_content}], **params)
     if response.stop_reason == "refusal":
         return "I can't help with that request."
     return text_of(response)
+
+
+def parse_json(text: str):
+    """The JSON in a reply, also when the model wrapped it in a code fence or a sentence."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        return json.loads(text[start:end + 1])
+
+
+async def complete_json(prompt: str, schema: dict, system: str, max_tokens: int = 4000) -> dict:
+    """One-shot request whose answer follows a JSON schema. Raises ValueError if it doesn't parse."""
+    params = base_params(max_tokens)
+    params["output_config"] = {**params.get("output_config", {}), "format": {"type": "json_schema", "schema": schema}}
+    response = await create_message(system=system, messages=[{"role": "user", "content": prompt}], **params)
+    if response.stop_reason == "refusal":
+        raise ValueError("I can't help with that request.")
+    result = parse_json(text_of(response))
+    if not isinstance(result, dict):
+        raise ValueError("The AI's answer wasn't in the expected form.")
+    return result
+
+
+def friendly_error(e: Exception, which: str | None = None) -> str:
+    """Plain-language message for the screen; the full error still goes to the server log."""
+    which = which or provider()
+    name, status, code = name_of(which), _status_for(e), getattr(e, "status_code", None)
+    if status == "invalid_key" and which == "anthropic":
+        return ("Azarvis can't reach Claude: the ANTHROPIC_API_KEY in .env was rejected (invalid or revoked). "
+                "Create a new key at console.anthropic.com/settings/keys, then run \"npm run set-key\" in the "
+                "project folder and paste it. It works right away, no restart needed.")
+    if status == "invalid_key":
+        command = "npm run set-key -- --gateway" if which == "gateway" else "npm run set-key"
+        return f"{name} rejected its API key. Run \"{command}\" in the project folder and paste a new one. It works right away, no restart needed."
+    if status == "no_credits":
+        return ("Your Anthropic account is out of credits. Add credits at console.anthropic.com, then try again." if which == "anthropic"
+                else f"Your {name} account is out of credits. Add credits there, then try again.")
+    if status == "unreachable":
+        return "Can't connect to the Claude API. Check your internet connection." if which == "anthropic" else f"Can't connect to {name}. Check your internet connection and its address in .env."
+    if code == 403:
+        return f"This API key isn't allowed to use the model {model_of(which)}. Check the model name in .env and your {name} plan."
+    if code == 404 and which != "anthropic":
+        return f"{name} doesn't know the model {model_of(which)}. Check the model name in .env."
+    if code == 429:
+        return f"{name} is rate-limiting requests right now. Wait a moment and try again."
+    if isinstance(e, json.JSONDecodeError):
+        return "The AI's answer couldn't be read. Please try again."
+    if type(e) is ValueError:
+        return str(e)
+    return f"{type(e).__name__}: {e}"

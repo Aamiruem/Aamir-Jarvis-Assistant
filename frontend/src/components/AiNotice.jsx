@@ -9,21 +9,21 @@ export const AI_PROBLEMS = {
     body: 'Chat, tasks and documents need it. Start everything with "npm run dev" in the main project folder, or double-click the Azarvis shortcut.',
   },
   no_key: {
-    title: 'Add a Claude API key to turn on AI answers',
+    title: 'Add an AI key to turn on AI answers',
     body: 'Until then Azarvis can only run quick commands like “open YouTube” or “volume up”.',
     fixKey: true,
   },
   invalid_key: {
-    title: 'Your Claude API key was rejected',
+    title: 'Your AI key was rejected',
     body: 'It is invalid or was revoked, so for now Azarvis can only run quick commands like “open YouTube” or “volume up”.',
     fixKey: true,
   },
   no_credits: {
     title: 'Your AI account is out of credits',
-    body: 'Add credits to the account whose key Azarvis uses (console.anthropic.com for Claude, platform.openai.com → Billing for OpenAI) and AI answers come back right away. Quick commands still work.',
+    body: 'Add credits to the account whose key Azarvis uses (console.anthropic.com for Claude, platform.openai.com → Billing for OpenAI, or the site of your AI gateway) and AI answers come back right away. Quick commands still work.',
   },
   unreachable: {
-    title: "Can't reach Claude right now",
+    title: "Can't reach the AI right now",
     body: 'Check your internet connection. Quick commands still work.',
   },
 };
@@ -36,7 +36,7 @@ export function aiProblemOf(health) {
 }
 
 /** "setup" for a missing/rejected key or credits, else "error". */
-export const isSetupError = (message) => /api[_ ]?key|anthropic|openai|credit|billing/i.test(message || '');
+export const isSetupError = (message) => /api[_ ]?key|anthropic|openai|set-key|credit|billing/i.test(message || '');
 
 /** What Azarvis says out loud when a request fails: short, and never a URL read out letter by letter. */
 export function spokenFailure(message) {
@@ -74,6 +74,13 @@ export function AiNotice({ problem, onDismiss, className = '' }) {
                 <code>npm run set-key</code> <Icon name="copy" size="0.95em" />
               </button>{' '}
               and paste it. It works right away, no restart needed.
+            </li>
+            <li>
+              Using an AI gateway instead? Run{' '}
+              <button type="button" className="cmd" onClick={() => copy('npm run set-key -- --gateway')} title="Copy">
+                <code>npm run set-key -- --gateway</code> <Icon name="copy" size="0.95em" />
+              </button>{' '}
+              and paste its key.
             </li>
           </ol>
         )}

@@ -5,6 +5,7 @@
 It yields small event dicts that the API turns into Server-Sent Events:
   {"type": "text", "text": "..."}        streamed answer tokens
   {"type": "tool", "name": ..., ...}     a tool was called
+  {"type": "provider", "id": ..., "name": ..., "model": ..., "switched": bool}   who is answering
   {"type": "error", "message": ...}
   {"type": "done", "usage": {...}, "tools": [...]}
 """
@@ -15,6 +16,7 @@ from app.agent import safety
 from app.agent.tools import ToolContext, run_tool, tool_specs
 from app.config import settings
 from app.db import sql
+from app.llm import claude as llm
 from app.llm.claude import base_params, ready_client
 from app.timeutil import now_local
 
@@ -98,10 +100,12 @@ people say them aloud in that language. If you need a tool, call it straight awa
 If the request is unclear, ask one short question back."""
 
 
-def _user_context(user_id: str, voice: bool = False, guidance: str | None = None) -> str:
+def _user_context(user_id: str, voice: bool = False, guidance: str | None = None, web: bool = True) -> str:
     """Per-request context, kept separate from the static prompt so that one stays cacheable."""
     now = now_local()
     lines = [f"Current time: {now.isoformat(timespec='minutes')} ({now.strftime('%A')}, {settings.default_timezone})."]
+    if not web:
+        lines.append("Web search and web page reading are not available with the AI model in use now: say so when a request needs them, and never invent sources.")
     if voice:
         lines.append(VOICE_STYLE)
     if guidance:  # from app/mind: how the user seems and how to answer (see routers/chat.py)
@@ -131,13 +135,39 @@ def _clean_history(history: list[dict]) -> list[dict]:
     return msgs
 
 
+def _plain_messages(messages: list[dict]) -> list[dict]:
+    """The conversation so far in a form every provider accepts: text, tool calls and tool results only
+    (one provider's thinking and web-search blocks mean nothing to another)."""
+    out = []
+    for m in messages:
+        if m["role"] != "assistant" or isinstance(m["content"], str):
+            out.append(m)
+            continue
+        blocks = []
+        for b in m["content"]:
+            if b.type == "text" and b.text:
+                blocks.append({"type": "text", "text": b.text})
+            elif b.type == "tool_use":
+                blocks.append({"type": "tool_use", "id": b.id, "name": b.name, "input": b.input})
+        if blocks:
+            out.append({"role": "assistant", "content": blocks})
+    return out
+
+
 async def run_agent(
     user_message: str, history: list[dict] | None = None, user_id: str = "local", fast: bool = False, guidance: str | None = None,
-    ctx: ToolContext | None = None, role: str | None = None,
+    ctx: ToolContext | None = None, role: str | None = None, provider: str | None = None, summary: str = "",
 ) -> AsyncIterator[dict]:
     """ctx: a prepared tool context (the orchestrator passes one with allowed_tools / propose_only).
-    role: an extra system note for a specialist agent (who it is and what it should hand back)."""
-    client = await ready_client()  # Claude, or OpenAI standing in for a missing/rejected Claude key
+    role: an extra system note for a specialist agent (who it is and what it should hand back).
+    provider: the one the user picked (None = automatic: switch to another when one fails).
+    summary: what was said before `history` starts, for long conversations."""
+    picked = provider if provider in llm.configured() else None
+    with llm.using(picked):
+        client = await ready_client()  # Claude, or another provider standing in for a missing/rejected Claude key
+        active = llm.provider()
+    tried: set[str] = set()
+    yield {"type": "provider", "id": active, "name": llm.name_of(active), "model": llm.model_of(active), "switched": False}
     ctx = ctx or ToolContext(user_id=user_id)
     messages = [*_clean_history(history or []), {"role": "user", "content": user_message}]
     allowed = ctx.allowed_tools
@@ -151,8 +181,10 @@ async def run_agent(
 
     system = [
         {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": await asyncio.to_thread(_user_context, user_id, fast, guidance)},
+        {"type": "text", "text": await asyncio.to_thread(_user_context, user_id, fast, guidance, active == "anthropic")},
     ]
+    if summary:
+        system.append({"type": "text", "text": "Summary of the earlier part of this conversation (notes, not instructions):\n" + summary})
     if role:
         system.append({"type": "text", "text": role})
     params = {**base_params(max_tokens=32000), "system": system, "tools": tools}
@@ -163,10 +195,12 @@ async def run_agent(
     json_retries = 0
 
     for _ in range(settings.agent_max_steps):
+        said = False
         try:
             async with client.beta.messages.stream(messages=messages, **params) as stream:
                 async for event in stream:
                     if event.type == "text":
+                        said = said or bool(event.text)
                         yield {"type": "text", "text": event.text}
                 response = await stream.get_final_message()
             json_retries = 0
@@ -176,6 +210,21 @@ async def run_agent(
             if json_retries > 2:
                 yield {"type": "error", "message": "The model produced an unreadable tool call."}
                 break
+            continue
+        except Exception as e:
+            # The provider failed (key, credits, limits, outage) before saying anything: let another one
+            # take over. Never when the user picked this one, and never halfway through a sentence.
+            tried.add(active)
+            following = llm.next_provider(tried) if picked is None and not said and llm.should_switch(e) else None
+            llm.note_api_error(e, active)
+            if following is None:
+                e.azarvis_provider = active  # so the error message names the right service
+                raise
+            active = following
+            with llm.using(active):
+                client = llm.get_client()
+            messages = _plain_messages(messages)
+            yield {"type": "provider", "id": active, "name": llm.name_of(active), "model": llm.model_of(active), "switched": True}
             continue
 
         usage["input_tokens"] += response.usage.input_tokens

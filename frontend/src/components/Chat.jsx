@@ -13,6 +13,7 @@ import { useSpeech } from '../useSpeech.js';
 import { AUTO, chooseLanguage, followSpeaker, languageCommand, languageInfo, readLanguage } from '../languages.js';
 import { afterWakeWord } from '../wakeWord.js';
 import { startVoice } from '../artActions.js';
+import './Workspace.css';
 
 const SUGGESTIONS = [
   { icon: 'weather', hue: 205, text: "What's the weather in Mumbai?" },
@@ -27,6 +28,8 @@ const SUGGESTIONS = [
 const TOOL_LABELS = {
   create_task: 'Task added',
   complete_task: 'Task completed',
+  update_task: 'Task updated',
+  log_contact: 'Added to contact history',
   list_tasks: 'Checked your tasks',
   get_weather: 'Checked the weather',
   get_time: 'Checked the time',
@@ -59,6 +62,8 @@ const FOLLOW_UP_MS = 8000; // after Azarvis answers, a follow-up within this tim
 // Said when the answer takes a moment (tools, web), the way a person says "let me check".
 const FILLERS = ['One moment.', 'Let me check.', 'On it.', 'Sure, one second.'];
 const FILLER_AFTER_MS = 1600;
+const MODEL_KEY = 'azarvis.chatModel'; // the AI picked for chat; '' = automatic
+const savedModel = () => { try { return localStorage.getItem(MODEL_KEY) || ''; } catch { return ''; } };
 
 
 export default function Chat({ userId, history, conversationId, onConversation, prompt, onPromptUsed }) {
@@ -90,9 +95,17 @@ export default function Chat({ userId, history, conversationId, onConversation, 
   // Why AI answers can't work right now (rejected key, AI service down…), shown once at the top.
   const [aiProblem, setAiProblem] = useState(null);
   const [aiNoteHidden, setAiNoteHidden] = useState(false);
+  const [models, setModels] = useState([]); // the AI services that have a key
+  const [picked, setPicked] = useState(savedModel);
+  const model = models.some((m) => m.id === picked) ? picked : ''; // its key may have been removed since
+  const pickModel = (id) => {
+    setPicked(id);
+    try { localStorage.setItem(MODEL_KEY, id); } catch { /* private window: this visit only */ }
+  };
   const checkAi = () => api.health().then((h) => setAiProblem(aiProblemOf(h))).catch(() => {});
   useEffect(() => {
     checkAi();
+    api.chatModels().then((list) => Array.isArray(list) && setModels(list)).catch(() => {});
   }, []);
 
   const speech = useSpeech({
@@ -283,7 +296,8 @@ export default function Chat({ userId, history, conversationId, onConversation, 
 
   // Load history when switching conversations (but not when the id was just assigned by our own stream).
   useEffect(() => {
-    if (conversationId === currentIdRef.current && messages.length) return;
+    // A new chat has nothing to load; clearing here would wipe a request the effect above just sent.
+    if (conversationId === currentIdRef.current && (messages.length || !conversationId)) return;
     currentIdRef.current = conversationId;
     if (!conversationId) return setMessages([]);
     api.conversation(conversationId).then((c) => setMessages(c.messages)).catch(() => setMessages([]));
@@ -363,6 +377,8 @@ export default function Chat({ userId, history, conversationId, onConversation, 
             // How the user seems and how Azarvis answers: the voice follows the tone.
             out?.setStyle(ev.voice);
             patchLast((m) => ({ ...m, mind: ev }));
+          } else if (ev.type === 'provider') {
+            patchLast((m) => ({ ...m, by: ev }));
           } else if (ev.type === 'status') {
             patchLast((m) => ({ ...m, status: ev.message }));
           } else if (ev.type === 'text') {
@@ -384,7 +400,7 @@ export default function Chat({ userId, history, conversationId, onConversation, 
           }
         },
         abortRef.current.signal,
-        { voice },
+        { voice, provider: model },
       );
     } catch (err) {
       if (err.name !== 'AbortError') {
@@ -503,6 +519,9 @@ export default function Chat({ userId, history, conversationId, onConversation, 
                 <button className="icon-btn" title="Copy" aria-label="Copy reply" onClick={() => copyReply(m.content)}><Icon name="copy" size="1em" /></button>
                 <button className="icon-btn" title="Read aloud" aria-label="Read reply aloud" onClick={() => speech.speak(m.content)}><Icon name="volume" size="1em" /></button>
                 <button className="icon-btn" title="Share" aria-label="Share reply" onClick={() => shareReply(m.content)}><Icon name="share" size="1em" /></button>
+                {m.by && (models.length > 1 || m.by.switched) && (
+                  <span className="meta" title={m.by.model}>{m.by.switched ? `answered by ${m.by.name}, because the first choice wasn't available` : m.by.name}</span>
+                )}
                 {m.intent && <span className="meta">intent: {m.intent}</span>}
                 {m.mind && m.mind.emotion !== 'neutral' && (
                   <span className={`meta mind-chip mind-chip--${m.mind.emotion}`} title={[`Replying in a ${m.mind.tone} tone.`, ...(m.mind.realizations || [])].join(' ')}>
@@ -608,6 +627,17 @@ export default function Chat({ userId, history, conversationId, onConversation, 
             </button>
           )}
           <span className="grow" />
+          {models.length > 1 && (
+            <label className="model-pick" title="Which AI answers. Automatic uses the first one that works.">
+              <Icon name="brain" size="1.05em" />
+              <select value={model} onChange={(e) => pickModel(e.target.value)} aria-label="Which AI answers">
+                <option value="">Automatic</option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}{m.status === 'invalid_key' ? ' (key rejected)' : m.status === 'no_credits' ? ' (no credits)' : ''}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <button
             type="button"
             className={`tool-btn ${voiceReplies ? 'on' : ''}`}

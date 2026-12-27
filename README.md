@@ -129,7 +129,9 @@ side: run the stack with **Docker** or inside **WSL** (Linux isn't affected).
 - "Remind me to stretch in 2 minutes", then wait for the 🔔.
 - "Remember that I'm vegetarian", then in a new chat: "suggest a dinner recipe".
 - "Remind me to renew my passport next Friday", then "what's on my list?"
-- Upload a PDF in **Knowledge**, then ask about it in **Chat** (agentic RAG).
+- Upload a PDF, Word, Excel or CSV file in **Files**, tick it and ask a question: the answer cites its sources. Or ask in **Chat** (agentic RAG).
+- **Contacts**: import a `.vcf` from your phone, open a person, log a call, set a follow-up, let Azarvis draft the message.
+- Use an OpenAI-compatible AI gateway: `npm run set-key -- --gateway` (address and model: `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_MODEL` in `.env`). With several AI keys set, **Chat** has a picker, and *Automatic* moves on when one fails. Your chats and files are sent to the service that answers.
 - "What's 18% GST on 74,999 and the weather in Jaipur?" (parallel tool calls).
 - **Vision** tab → start camera → "What's on my desk?"
 - Click **Start talking** when Azarvis opens: the first time it asks a few questions and remembers you.

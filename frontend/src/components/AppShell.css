@@ -59,7 +59,7 @@
 .umenu { position: relative; }
 .umenu-trigger { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: var(--radius-md); background: none; cursor: pointer; color: var(--text); text-align: left; }
 .umenu-trigger:hover { background: var(--surface-2); }
-.umenu-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; font: 700 14px/1 var(--font-sans); color: var(--on-accent); background: var(--accent); }
+.umenu-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; font: 700 12.5px/1 var(--font-sans); letter-spacing: 0.02em; color: #fff; background: linear-gradient(135deg, #0b93c4, #3f63f2 55%, #7a35e8); }
 .umenu-who { display: grid; min-width: 0; flex: 1; }
 .umenu-who strong, .umenu-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .umenu-who strong { font-size: 13.5px; font-weight: 600; }

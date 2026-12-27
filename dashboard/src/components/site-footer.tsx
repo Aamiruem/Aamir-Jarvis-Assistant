@@ -125,7 +125,7 @@ export function SiteFooter({ variant = "full" }: { variant?: "full" | "compact" 
         <div className="flex max-w-sm flex-col gap-4">
           <Link href="/" aria-label="Azarvis home" className="inline-flex w-fit items-center gap-2.5">
             <AzarvisMark className="size-8" />
-            <span className="font-display text-lg font-bold tracking-[0.2em] text-primary">AZARVIS</span>
+            <span className="font-display text-lg font-bold tracking-[-0.035em] text-foreground">Azarvis</span>
           </Link>
           <p className="text-sm leading-6 text-muted-foreground">
             Your personal AI voice assistant for tasks, reminders, study notes, documents and your computer.

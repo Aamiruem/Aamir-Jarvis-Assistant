@@ -56,9 +56,16 @@ class Settings(BaseSettings):
     # OpenAI: answers instead of Claude when the Claude key is missing, rejected or out of credits
     # (AI_PROVIDER=auto), or always (AI_PROVIDER=openai). See app/llm/openai_shim.py.
     openai_api_key: str = ""
-    ai_provider: str = "auto"              # auto | anthropic | openai
+    ai_provider: str = "auto"              # auto | anthropic | gateway | openai
     openai_model: str = "gpt-5.5"
     openai_max_tokens: int = 16000
+    # AI gateway: any OpenAI-compatible service (base URL + key + model name). Used only when
+    # AI_GATEWAY_API_KEY is set. Everything a chat needs (messages, memories, document passages,
+    # images) is sent to that service, so use one you trust.
+    ai_gateway_api_key: str = ""
+    ai_gateway_base_url: str = "https://api.cantrustai.xyz/v1"
+    ai_gateway_model: str = "anthropic/claude-opus-5.5"
+    ai_gateway_name: str = "AI gateway"    # how it is shown in the app
     gemini_api_key: str = ""
     # Optional threat intelligence for Cyber Ops investigations (free tier at virustotal.com). Empty = not used.
     virustotal_api_key: str = ""

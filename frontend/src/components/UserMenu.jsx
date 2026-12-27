@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../icons.jsx';
+import { initials } from '../userName.js';
 
 /**
  * The account menu: one place for account, portfolio, install/share, help and sign out.
@@ -20,11 +21,10 @@ export default function UserMenu({ user, items, compact = false, placement = 'up
       document.removeEventListener('keydown', esc);
     };
   }, [open]);
-  const initial = (user.name || user.email || '?').slice(0, 1).toUpperCase();
   return (
     <div className={`umenu ${compact ? 'umenu--compact' : ''}`} ref={ref}>
       <button type="button" className="umenu-trigger" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu for ${user.name}`} title={compact ? `${user.name}: account menu` : undefined}>
-        <span className="umenu-avatar" aria-hidden="true">{initial}</span>
+        <span className="umenu-avatar" aria-hidden="true">{initials(user.name)}</span>
         {!compact && (
           <>
             <span className="umenu-who"><strong>{user.name}</strong><small>{user.email}</small></span>

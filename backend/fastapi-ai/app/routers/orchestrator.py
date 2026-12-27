@@ -6,6 +6,7 @@ GET  /orchestrator/runs/{id}                     → one run: subtasks, approval
 POST /orchestrator/runs/{id}/pause | resume | cancel
 POST /orchestrator/runs/{id}/subtasks/{sid}/retry
 POST /orchestrator/runs/{id}/approvals/{aid}     {approve: bool} → runs the approved action, or rejects it
+GET  /orchestrator/approvals                     → every action waiting for approval, across all runs
 GET  /orchestrator/agents                        → the specialist agents and their tools
 """
 from fastapi import APIRouter, Depends, HTTPException
@@ -36,6 +37,11 @@ def _run_or_404(caller: Caller, run_id: str):
 @router.get("/agents")
 async def agents():
     return [{"id": k, "name": a["name"], "does": a["does"], "tools": sorted(a["tools"]) if a["tools"] is not None else "all"} for k, a in AGENTS.items()]
+
+
+@router.get("/approvals")
+async def approvals(caller: Caller = Depends(get_caller)):
+    return runner.waiting(caller.user_id)
 
 
 @router.post("/runs")

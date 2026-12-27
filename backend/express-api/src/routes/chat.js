@@ -1,15 +1,47 @@
 import { Router } from 'express';
-import { aiDownMessage, aiHeaders, markAiDown, waitForAi } from '../ai.js';
+import { aiDownMessage, aiFetch, aiHeaders, markAiDown, waitForAi } from '../ai.js';
 import { aiUrlNow, resolveAiUrl } from '../aiEndpoint.js';
 import { config } from '../config.js';
 
 const HISTORY_TURNS = 20;
+const FOLD_AFTER = 10; // older messages are folded into the summary this many at a time
+
+/**
+ * What the AI gets of a long conversation: the latest messages word for word, plus a summary of the
+ * rest. Older messages that aren't in the summary yet are still sent whole (up to a limit), so
+ * nothing silently falls between the two.
+ */
+export function chatMemory({ messages, summary = '', summarized = 0 }) {
+  const recent = Math.max(0, messages.length - HISTORY_TURNS);
+  const from = Math.min(recent, summarized || 0);
+  const start = messages.length - from > HISTORY_TURNS * 2 ? recent : from;
+  return { history: messages.slice(start).map(({ role, content }) => ({ role, content })), summary: summary || '' };
+}
+
+/** Folds messages that are about to leave the window into the conversation's summary. */
+export async function foldOlder(conversations, user, id, summarize = askForSummary) {
+  const convo = await conversations.findForUser(user.id, String(id));
+  if (!convo) return false;
+  const done = convo.summarized || 0;
+  const until = convo.messages.length - HISTORY_TURNS;
+  if (until - done < FOLD_AFTER) return false;
+  const batch = convo.messages.slice(done, until).filter((m) => m.content).slice(-100);
+  const summary = await summarize(user, convo.summary || '', batch.map(({ role, content }) => ({ role, content })));
+  if (!summary) return false;
+  await conversations.setSummary(convo._id, summary, until);
+  return true;
+}
+
+async function askForSummary(user, previous, messages) {
+  const res = await aiFetch('/chat/summarize', user, { method: 'POST', body: { previous, messages }, signal: AbortSignal.timeout(20_000) });
+  return (await res.json()).summary;
+}
 
 export function createChatRouter({ requireAuth, conversations }) {
   const router = Router();
 
   /**
-   * POST /api/chat  { message, conversationId? }
+   * POST /api/chat  { message, conversationId?, voice?, provider? }
    * Streams Server-Sent Events from the Python agent straight to the browser,
    * while collecting the reply so the whole turn can be saved to the conversation store.
    */
@@ -31,14 +63,14 @@ const isRefused = (err) => (err.cause?.code || err.code) === 'ECONNREFUSED';
 const HEARTBEAT_MS = 15_000;
 
 async function streamChat(req, res, conversations) {
-  const { message, conversationId, voice } = req.body || {};
+  const { message, conversationId, voice, provider } = req.body || {};
   if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'message is required' });
   if (message.length > 20000) return res.status(413).json({ error: 'message is too long' });
 
   let convo = conversationId ? await conversations.findForUser(req.user.id, String(conversationId)) : null;
   convo ??= await conversations.create({ userId: req.user.id, title: message.slice(0, 60) });
 
-  const history = convo.messages.slice(-HISTORY_TURNS).map(({ role, content }) => ({ role, content }));
+  const { history, summary } = chatMemory(convo);
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -73,7 +105,7 @@ async function streamChat(req, res, conversations) {
       fetch(`${aiUrlNow()}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...aiHeaders(req.user), 'X-Request-Id': req.id },
-        body: JSON.stringify({ message, history, voice: voice === true }),
+        body: JSON.stringify({ message, history, summary, voice: voice === true, provider: typeof provider === 'string' ? provider.slice(0, 20) : '' }),
         signal: abort.signal,
       });
     let upstream;
@@ -128,6 +160,10 @@ async function streamChat(req, res, conversations) {
       { role: 'user', content: message, intent },
       { role: 'assistant', content: reply, tools },
     ]);
+    // A failed summary is tried again after the next message. On Vercel the function stops with the
+    // response, so there it has to finish first.
+    const folding = foldOlder(conversations, req.user, convo._id).catch(() => false);
+    if (process.env.VERCEL) await folding;
   }
   res.end();
 }

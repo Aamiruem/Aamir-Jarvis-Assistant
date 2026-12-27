@@ -1,0 +1,63 @@
+/* Shared by Memory, Tasks, Contacts, Files, Vision and the approvals inbox. Built from the tokens in styles.css. */
+.ws-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ws-options { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin: -4px 0 12px; }
+.ws-options label, .ws-field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.ws-card { padding: 14px 16px; margin: 0 0 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.ws-card > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.ws-card h3 { margin: 0; font-size: 16px; }
+.ws-card p { margin: 0 0 8px; }
+.ws-field input, .ws-field textarea, .ws-field select, .ws-options select, .ws-options input { color: var(--text); }
+.ws-card a.btn { text-decoration: none; }
+.ws-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ws-list > li { display: flex; align-items: flex-start; gap: 10px; }
+.ws-list .grow { min-width: 0; overflow-wrap: anywhere; }
+.ws-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.ws-filter { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.ws-filter:hover { color: var(--text); }
+.ws-filter[aria-pressed='true'] { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ws-filter:focus-visible, .ws-steps input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-pinned { border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important; }
+.ws-on { color: var(--accent) !important; }
+.tag.high { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+
+/* Task details open under the task's own row. */
+.item.ws-open { flex-wrap: wrap; }
+.ws-details { flex: 1 0 100%; display: grid; gap: 12px; padding: 12px 0 2px 34px; border-top: 1px solid var(--border); cursor: default; }
+.ws-details .ws-options { margin: 0; }
+.ws-details textarea { width: 100%; min-height: 62px; }
+.ws-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ws-steps li { display: flex; align-items: center; gap: 8px; }
+.ws-steps li.done span { color: var(--muted); text-decoration: line-through; }
+.ws-steps input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--accent); }
+.item-title.as-button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.item-title.as-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Vision: the picture (or camera) beside the answer. */
+.ws-vision { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; align-items: start; margin-top: 14px; }
+.ws-vision video { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); }
+.ws-vision .preview { width: fit-content; max-width: 100%; }
+.ws-vision .preview img { width: auto; max-width: 100%; max-height: 460px; }
+
+/* Dialogs: contact history, document viewer. */
+.modal.ws-wide { width: min(720px, 100%); max-height: 78vh; overflow-y: auto; }
+.ws-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border); display: grid; gap: 12px; }
+.ws-timeline li { display: flex; gap: 10px; align-items: flex-start; }
+.ws-timeline .icon { flex: none; margin-top: 3px; color: var(--accent); }
+.ws-passage { padding: 10px 12px; margin: 0; border-radius: 10px; background: var(--panel-2); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-result { white-space: normal; overflow-x: auto; }
+.ws-result table { border-collapse: collapse; }
+.ws-result th, .ws-result td { padding: 5px 10px; border: 1px solid var(--border); text-align: left; }
+.ws-source { width: 100%; }
+.ws-source summary { cursor: pointer; }
+.doc-card .ws-check { width: 18px; height: 18px; margin-top: 9px; accent-color: var(--accent); flex: none; }
+.ws-drop { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius); }
+
+.model-pick { display: inline-flex; align-items: center; gap: 6px; }
+.model-pick select { max-width: 210px; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--border); background: var(--field); color: var(--text); font-size: 13px; }
+.model-pick select option { background: var(--panel-solid); color: var(--text); }
+@media (max-width: 760px) {
+  .ws-details { padding-left: 0; }
+  .model-pick select { max-width: 104px; }
+  .msg-actions { flex-wrap: wrap; }
+  .msg-actions .meta { white-space: nowrap; }
+}

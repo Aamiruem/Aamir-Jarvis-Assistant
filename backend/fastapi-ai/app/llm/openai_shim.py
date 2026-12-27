@@ -1,8 +1,8 @@
 """OpenAI as a stand-in for Claude: the same `client.beta.messages.create / .stream` calls the rest
 of Azarvis makes, answered by OpenAI's Chat Completions API.
 
-Used when there is no working Claude key but OPENAI_API_KEY is set (or AI_PROVIDER=openai), so
-chat, the agent's tools, voice, notes, vision, planning and summaries all keep working.
+Used when there is no working Claude key but OPENAI_API_KEY is set (or AI_PROVIDER=openai), and for
+the AI gateway (AI_GATEWAY_*: any service with the same API shape at another base URL), so chat, the agent's tools, voice, notes, vision, planning and summaries all keep working.
 
 What carries over: system prompts, text, images (base64), your own tools (tool_use / tool_result),
 streaming text, JSON-schema output (output_config.format) and token usage. What doesn't:
@@ -105,20 +105,24 @@ def to_openai_tools(tools: list | None) -> list[dict] | None:
     return fns or None
 
 
-def request_kwargs(params: dict) -> dict:
-    """Anthropic request params → Chat Completions arguments."""
-    model = settings.openai_model
+def request_kwargs(params: dict, model: str | None = None, compatible: bool = False) -> dict:
+    """Anthropic request params → Chat Completions arguments.
+    compatible: another service with OpenAI's API shape; those know the older "max_tokens" name."""
+    model = model or settings.openai_model
     kwargs: dict = {
         "model": model,
         "messages": to_openai_messages(params.get("system"), params.get("messages", [])),
-        "max_completion_tokens": min(int(params.get("max_tokens") or 4000), settings.openai_max_tokens),
+        "max_tokens" if compatible else "max_completion_tokens": min(int(params.get("max_tokens") or 4000), settings.openai_max_tokens),
     }
     tools = to_openai_tools(params.get("tools"))
     if tools:
         kwargs["tools"] = tools
     config = params.get("output_config") or {}
     fmt = config.get("format")
-    if fmt and fmt.get("type") == "json_schema":
+    if fmt and fmt.get("type") == "json_schema" and compatible:  # not every service accepts response_format
+        note = "Answer with only one JSON object, no code fence and no other text, that matches this JSON schema:\n" + json.dumps(fmt["schema"])
+        kwargs["messages"].insert(1 if kwargs["messages"][:1] and kwargs["messages"][0]["role"] == "system" else 0, {"role": "system", "content": note})
+    elif fmt and fmt.get("type") == "json_schema":
         kwargs["response_format"] = {"type": "json_schema", "json_schema": {"name": "result", "schema": fmt["schema"]}}
     effort = EFFORT.get(config.get("effort", ""))
     if effort and model.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4")):  # reasoning models only
@@ -126,7 +130,7 @@ def request_kwargs(params: dict) -> dict:
     return kwargs
 
 
-def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: str | None = None) -> NS:
+def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: str | None = None, model: str | None = None) -> NS:
     content = []
     if text:
         content.append(NS(type="text", text=text))
@@ -143,22 +147,23 @@ def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: s
         content=content,
         stop_reason=stop,
         usage=NS(input_tokens=getattr(usage, "prompt_tokens", 0) or 0, output_tokens=getattr(usage, "completion_tokens", 0) or 0),
-        model=settings.openai_model,
+        model=model or settings.openai_model,
         role="assistant",
     )
 
 
-def from_completion(resp) -> NS:
+def from_completion(resp, model: str | None = None) -> NS:
     choice = resp.choices[0]
     msg = choice.message
     calls = [{"id": t.id, "name": t.function.name, "arguments": t.function.arguments} for t in (msg.tool_calls or [])]
-    return _message(msg.content or "", calls, choice.finish_reason, resp.usage, getattr(msg, "refusal", None))
+    return _message(msg.content or "", calls, choice.finish_reason, resp.usage, getattr(msg, "refusal", None), model)
 
 
 class _Collector:
     """Builds the final message from streamed chunks (text deltas and tool-call pieces)."""
 
-    def __init__(self):
+    def __init__(self, model: str | None = None):
+        self.model = model
         self.text: list[str] = []
         self.calls: dict[int, dict] = {}
         self.finish = None
@@ -190,15 +195,16 @@ class _Collector:
         return piece
 
     def final(self) -> NS:
-        return _message("".join(self.text), [self.calls[i] for i in sorted(self.calls)], self.finish, self.usage, self.refusal)
+        return _message("".join(self.text), [self.calls[i] for i in sorted(self.calls)], self.finish, self.usage, self.refusal, self.model)
 
 
 class _AsyncStream:
-    def __init__(self, client: openai.AsyncOpenAI, params: dict):
-        self._client, self._params, self._col = client, params, _Collector()
+    def __init__(self, client: openai.AsyncOpenAI, params: dict, model: str | None = None, compatible: bool = False):
+        self._client, self._col = client, _Collector(model)
+        self._kwargs = request_kwargs(params, model, compatible)
 
     async def __aenter__(self):
-        self._stream = await self._client.chat.completions.create(**request_kwargs(self._params), stream=True, stream_options={"include_usage": True})
+        self._stream = await self._client.chat.completions.create(**self._kwargs, stream=True, stream_options={"include_usage": True})
         return self
 
     async def __aexit__(self, *exc):
@@ -224,24 +230,28 @@ class _AsyncStream:
 
 
 class _AsyncMessages:
-    def __init__(self, client):
-        self._client = client
+    def __init__(self, client, model: str | None = None, compatible: bool = False):
+        self._client, self._model, self._compatible = client, model, compatible
 
     async def create(self, **params) -> NS:
-        return from_completion(await self._client.chat.completions.create(**request_kwargs(params)))
+        kwargs = request_kwargs(params, self._model, self._compatible)
+        return from_completion(await self._client.chat.completions.create(**kwargs), self._model)
 
     def stream(self, **params) -> _AsyncStream:
-        return _AsyncStream(self._client, params)
+        return _AsyncStream(self._client, params, self._model, self._compatible)
 
 
 class AsyncOpenAIAsClaude:
     """Looks like anthropic.AsyncAnthropic for the calls Azarvis makes."""
 
-    provider = "openai"
-
-    def __init__(self, api_key: str, timeout: float | None = None, max_retries: int = 2):
-        self._client = openai.AsyncOpenAI(api_key=api_key, timeout=timeout or 600, max_retries=max_retries)
-        self.messages = _AsyncMessages(self._client)
+    def __init__(self, api_key: str, timeout: float | None = None, max_retries: int = 2,
+                 base_url: str | None = None, model: str | None = None):
+        """base_url + model: another service with OpenAI's API shape (the AI gateway); None = OpenAI itself."""
+        self.provider = "gateway" if base_url else "openai"
+        self._base_url, self._model = base_url, model
+        extra = {"base_url": base_url} if base_url else {}
+        self._client = openai.AsyncOpenAI(api_key=api_key, timeout=timeout or 600, max_retries=max_retries, **extra)
+        self.messages = _AsyncMessages(self._client, model, bool(base_url))
         self.beta = NS(messages=self.messages)
         self.models = NS(list=self._list_models)
         self._key = api_key
@@ -250,16 +260,18 @@ class AsyncOpenAIAsClaude:
         return await self._client.models.list()
 
     def with_options(self, timeout: float | None = None, max_retries: int | None = None) -> "AsyncOpenAIAsClaude":
-        return AsyncOpenAIAsClaude(self._key, timeout=timeout, max_retries=2 if max_retries is None else max_retries)
+        return AsyncOpenAIAsClaude(self._key, timeout=timeout, max_retries=2 if max_retries is None else max_retries,
+                                   base_url=self._base_url, model=self._model)
 
 
-def stream_text_sync(api_key: str, system: str, user_text: str, max_tokens: int, on_text) -> NS:
+def stream_text_sync(api_key: str, system: str, user_text: str, max_tokens: int, on_text,
+                     base_url: str | None = None, model: str | None = None) -> NS:
     """Blocking, streamed one-shot request (for background threads): calls on_text(piece), returns the final message."""
-    client = openai.OpenAI(api_key=api_key)
+    client = openai.OpenAI(api_key=api_key, **({"base_url": base_url} if base_url else {}))
     params = {"system": system, "messages": [{"role": "user", "content": user_text}], "max_tokens": max_tokens,
               "output_config": {"effort": settings.claude_effort}}
-    col = _Collector()
-    for chunk in client.chat.completions.create(**request_kwargs(params), stream=True, stream_options={"include_usage": True}):
+    col = _Collector(model)
+    for chunk in client.chat.completions.create(**request_kwargs(params, model, bool(base_url)), stream=True, stream_options={"include_usage": True}):
         piece = col.add(chunk)
         if piece:
             on_text(piece)

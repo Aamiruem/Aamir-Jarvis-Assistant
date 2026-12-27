@@ -17,6 +17,8 @@ const conversationSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true, required: true },
     title: { type: String, default: 'New conversation' },
     messages: [messageSchema],
+    summary: { type: String, default: '' }, // of the first `summarized` messages (long chats, see routes/chat.js)
+    summarized: { type: Number, default: 0 },
   },
   { timestamps: true },
 );

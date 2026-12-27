@@ -9,7 +9,7 @@ import json
 
 from pydantic import BaseModel, Field
 
-from app.llm.claude import base_params, ready_client
+from app.llm.claude import base_params, create_message, parse_json
 from app.orchestrator.agents import AGENTS
 from app.timeutil import now_local
 
@@ -99,7 +99,7 @@ async def make_plan(instruction: str) -> Plan:
     params = base_params(max_tokens=8000)
     params["output_config"] = {**params.get("output_config", {}), "format": {"type": "json_schema", "schema": PLAN_SCHEMA}}
     now = now_local()
-    response = await (await ready_client()).beta.messages.create(
+    response = await create_message(
         system=PLANNER_SYSTEM,
         messages=[{"role": "user", "content": f"Current time: {now.isoformat(timespec='minutes')} ({now.strftime('%A')}).\n\nRequest:\n{instruction}"}],
         **params,
@@ -110,6 +110,6 @@ async def make_plan(instruction: str) -> Plan:
         raise PlanError("The plan was cut off; try a shorter request.")
     text = next((b.text for b in response.content if b.type == "text"), "")
     try:
-        return validate_plan(json.loads(text))
+        return validate_plan(parse_json(text))
     except (json.JSONDecodeError, ValueError) as e:
         raise PlanError(f"Azarvis couldn't make a usable plan ({e}).") from e

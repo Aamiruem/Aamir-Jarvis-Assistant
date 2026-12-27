@@ -160,7 +160,10 @@ export const api = {
   mlRuns: () => request('/ai/mllab/runs'),
   housePrice: () => request('/ai/mllab/house-price'),
   housePredict: (inputs) => request('/ai/mllab/house-price/predict', { method: 'POST', body: inputs }),
-  addMemory: (fact) => request('/ai/memories', { method: 'POST', body: { fact } }),
+  addMemory: (fact, extra) => request('/ai/memories', { method: 'POST', body: { fact, ...extra } }),
+  updateMemory: (id, patch) => request(`/ai/memories/${id}`, { method: 'PATCH', body: patch }),
+  importMemories: (memories) => request('/ai/memories/import', { method: 'POST', body: { memories } }),
+  suggestMemories: (text = '') => request('/ai/memories/suggest', { method: 'POST', body: { text } }),
   deleteMemory: (id) => request(`/ai/memories/${id}`, { method: 'DELETE' }),
 
   notifications: (unreadOnly = false) => request(`/ai/notifications?unread_only=${unreadOnly}`),
@@ -194,14 +197,20 @@ export const api = {
     return request('/ai/rag/upload', { method: 'POST', form });
   },
   deleteDocument: (id) => request(`/ai/rag/documents/${id}`, { method: 'DELETE' }),
-  searchDocuments: (query) => request('/ai/rag/search', { method: 'POST', body: { query, k: 4 } }),
+  documentFormats: () => request('/ai/rag/formats'),
+  document: (id) => request(`/ai/rag/documents/${id}`),
+  summarizeDocument: (id) => request(`/ai/rag/documents/${id}/summary`, { method: 'POST' }),
+  /** docIds: only look in these documents (empty = all). */
+  searchDocuments: (query, docIds = []) => request('/ai/rag/search', { method: 'POST', body: { query, k: 4, doc_ids: docIds } }),
+  askDocuments: (query, docIds = []) => request('/ai/rag/query', { method: 'POST', body: { query, k: 6, doc_ids: docIds } }),
 
-  /** useLlm: false = local face detection only (fast, free, nothing sent to Claude). */
-  analyzeImage: (blob, question, { useLlm = true } = {}) => {
+  /** useLlm: false = local face detection only (fast, free, nothing leaves the PC). mode: see VisionPanel. */
+  analyzeImage: (blob, question, { useLlm = true, mode = 'describe' } = {}) => {
     const form = new FormData();
     form.append('file', blob, 'capture.jpg');
     form.append('question', question || '');
     form.append('use_llm', String(useLlm));
+    form.append('mode', mode);
     return request('/ai/vision/analyze', { method: 'POST', form });
   },
 
@@ -253,6 +262,7 @@ export const api = {
     return res.text();
   },
   // Multi-agent runs (backend app/orchestrator): plan, parallel agents, verification, approvals.
+  pendingApprovals: () => request('/ai/orchestrator/approvals'),
   orchestratorAgents: () => request('/ai/orchestrator/agents'),
   orchestratorRuns: () => request('/ai/orchestrator/runs'),
   orchestratorRun: (id) => request(`/ai/orchestrator/runs/${id}`),
@@ -268,22 +278,31 @@ export const api = {
   contacts: (q = '') => request(`/ai/contacts${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   addContact: (contact) => request('/ai/contacts', { method: 'POST', body: contact }),
   updateContact: (id, patch) => request(`/ai/contacts/${id}`, { method: 'PATCH', body: patch }),
+  importContacts: (contacts) => request('/ai/contacts/import', { method: 'POST', body: { contacts } }),
+  contactHistory: (id) => request(`/ai/contacts/${id}/history`),
+  addContactEvent: (id, kind, note) => request(`/ai/contacts/${id}/history`, { method: 'POST', body: { kind, note } }),
+  deleteContactEvent: (id, eventId) => request(`/ai/contacts/${id}/history/${eventId}`, { method: 'DELETE' }),
+  draftToContact: (id, purpose, channel) => request(`/ai/contacts/${id}/draft`, { method: 'POST', body: { purpose, channel } }),
   deleteContact: (id) => request(`/ai/contacts/${id}`, { method: 'DELETE' }),
 
   tasks: (includeDone = true) => request(`/ai/tasks?include_done=${includeDone}`),
-  addTask: (title, due, remindAt) =>
-    request('/ai/tasks', { method: 'POST', body: { title, due: due || null, remind_at: remindAt || null } }),
+  addTask: (title, due, remindAt, extra) =>
+    request('/ai/tasks', { method: 'POST', body: { title, due: due || null, remind_at: remindAt || null, ...extra } }),
+  updateTask: (id, patch) => request(`/ai/tasks/${id}`, { method: 'PATCH', body: patch }),
+  prioritizeTasks: () => request('/ai/tasks/prioritize', { method: 'POST' }),
+  breakdownTask: (title, notes = '') => request('/ai/tasks/breakdown', { method: 'POST', body: { title, notes } }),
+  chatModels: () => request('/ai/chat/models'),
   toggleTask: (id, done) => request(`/ai/tasks/${id}`, { method: 'PATCH', body: { done } }),
   deleteTask: (id) => request(`/ai/tasks/${id}`, { method: 'DELETE' }),
 };
 
 /** Streams a chat turn. onEvent receives each parsed SSE event object. */
-export async function streamChat(message, conversationId, onEvent, signal, { voice = false } = {}) {
+export async function streamChat(message, conversationId, onEvent, signal, { voice = false, provider = '' } = {}) {
   const open = () =>
     fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ message, conversationId, voice }),
+      body: JSON.stringify({ message, conversationId, voice, provider }),
       signal,
     });
   let res = await open();

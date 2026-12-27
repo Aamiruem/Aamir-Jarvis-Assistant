@@ -8,17 +8,21 @@ Approvals:           pending → approved (the action ran) | rejected | failed (
 Nothing that acts for the user happens without approval: agents run with propose_only, so emails,
 opening apps/files/sites, PC control, clipboard writes and new contacts become approval items.
 The planner, the agent loop and the verifier are injected (Runner(...)) so tests need no API calls.
+Runs are saved to the database (store), so results and waiting approvals survive a restart.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 import uuid
 from dataclasses import dataclass, field
 
 from app.agent.tools import ToolContext, run_tool
 from app.orchestrator.agents import AGENTS, role_note
+
+log = logging.getLogger("jarvis.orchestrator")
 
 MAX_PARALLEL = 3
 SUBTASK_TIMEOUT = 240  # seconds per attempt
@@ -62,6 +66,11 @@ class Approval:
         return {"id": self.id, "subtask_id": self.subtask_id, "tool": self.tool, "input": self.input, "status": self.status, "result": self.result}
 
 
+FINISHED = ("done", "done_with_errors", "failed", "cancelled")
+_RUN_FIELDS = ("instruction", "status", "summary", "report", "error", "finished_at")
+_SUBTASK_FIELDS = ("id", "title", "agent", "instruction", "depends_on", "status", "output", "error", "tools", "attempts", "started_at", "finished_at")
+
+
 @dataclass
 class Run:
     id: str
@@ -86,6 +95,51 @@ class Run:
             "report": self.report, "error": self.error, "created_at": self.created_at, "finished_at": self.finished_at,
             "subtasks": [s.to_dict() for s in self.subtasks.values()], "approvals": [a.to_dict() for a in self.approvals],
         }
+
+    def dump(self) -> dict:
+        """What is saved to the database."""
+        return {
+            **{k: getattr(self, k) for k in _RUN_FIELDS},
+            "subtasks": [{k: getattr(s, k) for k in _SUBTASK_FIELDS} for s in self.subtasks.values()],
+            "approvals": [a.to_dict() for a in self.approvals],
+        }
+
+    @classmethod
+    def load(cls, row: dict) -> "Run":
+        run = cls(id=row["id"], user_id=row["user_id"], created_at=row["created_at"], **{k: row[k] for k in _RUN_FIELDS})
+        run.subtasks = {s["id"]: SubtaskState(**s) for s in row["subtasks"]}
+        run.approvals = [Approval(**a) for a in row["approvals"]]
+        for a in run.approvals:
+            if a.status == "running":
+                a.status, a.result = "failed", "Azarvis was restarted while doing this. Check whether it happened before trying again."
+        if run.status not in (*FINISHED, "needs_approval"):  # it was working when the service stopped
+            for s in run.subtasks.values():
+                if s.status == "running":
+                    s.status, s.error, s.finished_at = "failed", "Azarvis was restarted while this was running.", s.finished_at or time.time()
+                elif s.status == "queued":
+                    s.status, s.error = "skipped", "Azarvis was restarted before this could start."
+            run.status, run.finished_at = "failed", time.time()
+            run.error = "Azarvis was restarted during this run. Retry a subtask to continue it, or start the run again."
+        return run
+
+
+class SqlStore:
+    """Saves runs in the app's database (app/db/sql.py)."""
+
+    def load(self) -> list[Run]:
+        from app.db import sql
+
+        return [Run.load(row) for row in sql.load_runs()]
+
+    def save(self, run: Run) -> None:
+        from app.db import sql
+
+        sql.save_run(run.id, run.user_id, run.created_at, run.dump())
+
+    def delete(self, run_id: str) -> None:
+        from app.db import sql
+
+        sql.delete_run(run_id)
 
 
 async def _default_agent(prompt: str, ctx: ToolContext, role: str) -> tuple[str, list[str]]:
@@ -134,29 +188,64 @@ async def _default_plan(instruction: str):
 
 
 class Runner:
-    """Holds every user's runs (in memory: they live as long as the AI service) and executes them."""
+    """Holds every user's runs and executes them. store: where they are saved (None = memory only)."""
 
-    def __init__(self, plan=_default_plan, agent=_default_agent, verify=_default_verify):
+    def __init__(self, plan=_default_plan, agent=_default_agent, verify=_default_verify, store=None):
         self.plan_fn, self.agent_fn, self.verify_fn = plan, agent, verify
         self.runs: dict[str, Run] = {}
         self._bg: set[asyncio.Task] = set()
+        self._store = store
+        self._loaded = store is None
+
+    def _load(self) -> None:
+        """Reads the saved runs the first time they are needed."""
+        if not self._loaded:
+            self._loaded = True
+            for run in self._store.load():
+                self.runs.setdefault(run.id, run)
+
+    def _save(self, run: Run) -> None:
+        if self._store is not None and run.id in self.runs:
+            try:
+                self._store.save(run)
+            except Exception:  # noqa: BLE001 - a failed save must not stop the run itself
+                log.exception("couldn't save run %s", run.id)
 
     # ---------- queries ----------
+    def waiting(self, user_id: str) -> list[dict]:
+        """Every action waiting for this user's approval, across all runs, newest run first."""
+        return [
+            {**a.to_dict(), "run_id": r.id, "run_instruction": r.instruction, "subtask_title": getattr(r.subtasks.get(a.subtask_id), "title", "")}
+            for r in self.list(user_id) for a in r.approvals if a.status == "pending"
+        ]
+
+    def forget_user(self, user_id: str) -> None:
+        """Account deletion: stop and drop this user's runs (their rows go with sql.delete_user_data)."""
+        for run in self.list(user_id):
+            self.runs.pop(run.id, None)
+            self.cancel(run)
+
     def get(self, user_id: str, run_id: str) -> Run | None:
+        self._load()
         run = self.runs.get(run_id)
         return run if run and run.user_id == user_id else None
 
     def list(self, user_id: str) -> list[Run]:
+        self._load()
         return sorted((r for r in self.runs.values() if r.user_id == user_id), key=lambda r: r.created_at, reverse=True)
 
     # ---------- commands ----------
     def start(self, user_id: str, instruction: str) -> Run:
+        self._load()
         run = Run(id=uuid.uuid4().hex[:12], user_id=user_id, instruction=instruction.strip())
         self.runs[run.id] = run
         mine = self.list(user_id)
         for old in mine[MAX_RUNS_PER_USER:]:
-            if old.status in ("done", "done_with_errors", "failed", "cancelled"):
+            if old.status in FINISHED:
                 self.runs.pop(old.id, None)
+                if self._store is not None:
+                    self._store.delete(old.id)
+        self._save(run)
         self._spawn(self._execute(run))
         return run
 
@@ -172,7 +261,7 @@ class Runner:
             run.wake.set()
 
     def cancel(self, run: Run) -> None:
-        if run.status in ("done", "done_with_errors", "failed", "cancelled"):
+        if run.status in FINISHED:
             return
         run.cancelled = True
         for task in run.tasks.values():
@@ -182,6 +271,7 @@ class Runner:
                 s.status = "cancelled"
         run.status = "cancelled"
         run.finished_at = time.time()
+        self._save(run)
         run.wake.set()
 
     def retry(self, run: Run, subtask_id: str) -> bool:
@@ -193,7 +283,7 @@ class Runner:
         for other in run.subtasks.values():
             if other.status == "skipped":
                 other.status = "queued"
-        run.status, run.report, run.finished_at = "running", "", None
+        run.status, run.report, run.error, run.finished_at = "running", "", "", None
         self._spawn(self._finish(run))
         return True
 
@@ -204,12 +294,15 @@ class Runner:
         if not approve:
             a.status = "rejected"
         else:
+            a.status = "running"  # a second click while it runs must not do it twice
+            self._save(run)
             # The user approved this exact action: run it now, with the normal tool checks.
             result, is_error = await asyncio.to_thread(run_tool, a.tool, a.input, ToolContext(user_id=run.user_id))
             a.result = result if isinstance(result, str) else json.dumps(result)[:2000]
             a.status = "failed" if is_error else "approved"
         if run.status == "needs_approval" and not any(x.status == "pending" for x in run.approvals):
             run.status = "done_with_errors" if any(s.status in ("failed", "skipped") for s in run.subtasks.values()) else "done"
+        self._save(run)
         return a
 
     # ---------- execution ----------
@@ -223,12 +316,14 @@ class Runner:
             plan = await self.plan_fn(run.instruction)
         except Exception as e:  # noqa: BLE001 - shown to the user, the run ends
             run.status, run.error, run.finished_at = "failed", str(e)[:500] or "Planning failed.", time.time()
+            self._save(run)
             return
         if run.cancelled:
             return
         run.summary = plan.summary
         run.subtasks = {s.id: SubtaskState(id=s.id, title=s.title, agent=s.agent, instruction=s.instruction, depends_on=list(s.depends_on)) for s in plan.subtasks}
         run.status = "paused" if run.paused else "running"
+        self._save(run)
         await self._finish(run)
 
     async def _finish(self, run: Run) -> None:
@@ -246,6 +341,7 @@ class Runner:
         else:
             run.status = "done_with_errors" if failed else "done"
         run.finished_at = time.time()
+        self._save(run)
 
     async def _schedule(self, run: Run) -> None:
         while not run.cancelled:
@@ -292,7 +388,8 @@ class Runner:
         finally:
             s.finished_at = time.time()
             run.tasks.pop(s.id, None)
+            self._save(run)
             run.wake.set()
 
 
-runner = Runner()
+runner = Runner(store=SqlStore())

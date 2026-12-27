@@ -9,12 +9,18 @@ Every row carries a user_id, and every query filters on it: one user can never
 read or change another user's data.
 
 Times are stored in UTC. (SQLite drops the timezone, so values read back are
-treated as UTC by _aware().) Schema changes need a migration tool in real
-projects. Try Alembic as an exercise; here, delete data/jarvis.db to reset.
+treated as UTC by _aware().) New columns are added to an existing database by
+init_db(), so an update never loses data; anything beyond adding columns needs a
+migration tool such as Alembic.
 """
-from datetime import datetime, timezone
+import json
+import re
+from calendar import monthrange
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import DateTime, Float, Integer, String, create_engine, delete, func, or_, select
+from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, delete, func, inspect, or_, select, text
+from sqlalchemy.schema import CreateColumn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from app.config import settings
@@ -57,6 +63,12 @@ class Task(Base):
     reminded: Mapped[bool] = mapped_column(default=False)
     done: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    priority: Mapped[str] = mapped_column(String(10), default="normal", server_default="normal")  # PRIORITIES
+    notes: Mapped[str] = mapped_column(String(2000), default="", server_default="")
+    subtasks: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # JSON: [{"title", "done"}]
+    repeat: Mapped[str] = mapped_column(String(10), default="", server_default="")  # REPEATS
+    contact_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # a follow-up with this person
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +78,12 @@ class Task(Base):
             "remind_at": _iso(self.remind_at),
             "done": self.done,
             "created_at": _iso(self.created_at),
+            "priority": self.priority,
+            "notes": self.notes,
+            "subtasks": json.loads(self.subtasks or "[]"),
+            "repeat": self.repeat,
+            "contact_id": self.contact_id,
+            "completed_at": _iso(self.completed_at),
         }
 
 
@@ -78,9 +96,11 @@ class Memory(Base):
     user_id: Mapped[str] = mapped_column(String(64), index=True)
     fact: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    category: Mapped[str] = mapped_column(String(20), default="other", server_default="other")  # CATEGORIES
+    pinned: Mapped[bool] = mapped_column(default=False, server_default=text("false"))  # always in the assistant's context
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "fact": self.fact, "created_at": _iso(self.created_at)}
+        return {"id": self.id, "fact": self.fact, "created_at": _iso(self.created_at), "category": self.category, "pinned": self.pinned}
 
 
 class Contact(Base):
@@ -97,6 +117,9 @@ class Contact(Base):
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     favorite: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    tags: Mapped[str] = mapped_column(String(200), default="", server_default="")  # comma-separated
+    birthday: Mapped[str | None] = mapped_column(String(10), nullable=True)  # MM-DD or YYYY-MM-DD
+    last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def to_dict(self) -> dict:
         return {
@@ -108,7 +131,37 @@ class Contact(Base):
             "notes": self.notes,
             "favorite": self.favorite,
             "created_at": _iso(self.created_at),
+            "tags": [t for t in self.tags.split(",") if t],
+            "birthday": self.birthday,
+            "last_contacted_at": _iso(self.last_contacted_at),
         }
+
+
+class ContactEvent(Base):
+    """One line of a contact's history: a call, an email, a meeting or a note."""
+
+    __tablename__ = "contact_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    contact_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # EVENT_KINDS
+    note: Mapped[str] = mapped_column(String(1000), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "contact_id": self.contact_id, "kind": self.kind, "note": self.note, "created_at": _iso(self.created_at)}
+
+
+class AgentRun(Base):
+    """A multi-agent run (app/orchestrator), so results and waiting approvals survive a restart."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[float] = mapped_column(Float, default=0.0)
+    data: Mapped[str] = mapped_column(Text)
 
 
 class Notification(Base):
@@ -144,13 +197,71 @@ class ChatLog(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """create_all makes missing tables but not missing columns: add those (with their defaults) to a
+    database made by an older version. Only ever adds; nothing is changed or removed."""
+    inspector = inspect(engine)
+    guard = "IF NOT EXISTS " if engine.dialect.name == "postgresql" else ""
+    for table in Base.metadata.sorted_tables:
+        have = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name not in have:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {guard}{CreateColumn(column).compile(dialect=engine.dialect)}"))
 
 
 # ---------- tasks ----------
 
-def create_task(user_id: str, title: str, due: str | None = None, remind_at: datetime | None = None) -> dict:
+PRIORITIES = ("high", "normal", "low")
+REPEATS = ("", "daily", "weekdays", "weekly", "monthly")
+MAX_SUBTASKS = 30
+
+
+def _task_values(fields: dict) -> dict:
+    """Checks and converts the optional task fields. Raises ValueError with a message for the user."""
+    out = dict(fields)
+    if out.get("priority", "normal") not in PRIORITIES:
+        raise ValueError(f"Priority must be one of: {', '.join(PRIORITIES)}.")
+    if out.get("repeat", "") not in REPEATS:
+        raise ValueError(f"Repeat must be one of: {', '.join(r for r in REPEATS if r)}.")
+    if "subtasks" in out:
+        steps = [{"title": str(x.get("title", "")).strip()[:200], "done": bool(x.get("done"))} for x in out["subtasks"] or []]
+        out["subtasks"] = json.dumps([x for x in steps if x["title"]][:MAX_SUBTASKS], ensure_ascii=False)
+    return out
+
+
+def next_occurrence(when: datetime, repeat: str, now: datetime | None = None) -> datetime:
+    """The next time after `now` in the series, at the same local time of day."""
+    zone = ZoneInfo(settings.default_timezone)
+    start = _aware(when).astimezone(zone)
+    now = now or _now()
+    step = 0
+    while True:
+        step += 1
+        if repeat == "monthly":  # the 31st becomes the last day of a shorter month
+            months = start.year * 12 + start.month - 1 + step
+            year, month = divmod(months, 12)
+            nxt = start.replace(year=year, month=month + 1, day=min(start.day, monthrange(year, month + 1)[1]))
+        else:
+            nxt = start + timedelta(days=step * (7 if repeat == "weekly" else 1))
+            if repeat == "weekdays" and nxt.weekday() > 4:
+                continue
+        if nxt > now:
+            return nxt.astimezone(timezone.utc)
+
+
+def create_task(user_id: str, title: str, due: str | None = None, remind_at: datetime | None = None, **fields) -> dict:
+    """fields: priority, notes, subtasks, repeat, contact_id."""
+    values = _task_values(fields)
+    if values.get("repeat") and not remind_at:
+        raise ValueError("A repeating task needs a reminder time.")
     with SessionLocal.begin() as s:
-        task = Task(user_id=user_id, title=title, due=due, remind_at=remind_at)
+        if values.get("contact_id"):
+            _own_contact(s, user_id, values["contact_id"])
+        task = Task(user_id=user_id, title=title, due=due, remind_at=remind_at, **values)
         s.add(task)
         s.flush()
         return task.to_dict()
@@ -170,11 +281,43 @@ def _get_task(s, user_id: str, task_id: int) -> Task | None:
 
 
 def set_task_done(user_id: str, task_id: int, done: bool = True) -> dict | None:
+    """Completing a repeating task also adds its next occurrence (returned under "next")."""
     with SessionLocal.begin() as s:
         task = _get_task(s, user_id, task_id)
         if task is None:
             return None
+        following = None
+        if done and not task.done and task.repeat and task.remind_at:
+            steps = [{**x, "done": False} for x in json.loads(task.subtasks or "[]")]
+            following = Task(
+                user_id=user_id, title=task.title, remind_at=next_occurrence(task.remind_at, task.repeat), repeat=task.repeat,
+                priority=task.priority, notes=task.notes, subtasks=json.dumps(steps, ensure_ascii=False), contact_id=task.contact_id,
+            )
+            task.repeat = ""  # the series continues in the new task, so undoing this one can't start a second series
+            s.add(following)
+            s.flush()
+        if done != task.done:
+            task.completed_at = _now() if done else None
         task.done = done
+        return {**task.to_dict(), **({"next": following.to_dict()} if following else {})}
+
+
+TASK_FIELDS = ("title", "due", "remind_at", "priority", "notes", "subtasks", "repeat")
+
+
+def update_task(user_id: str, task_id: int, **fields) -> dict | None:
+    values = _task_values({k: v for k, v in fields.items() if k in TASK_FIELDS})
+    with SessionLocal.begin() as s:
+        task = _get_task(s, user_id, task_id)
+        if task is None:
+            return None
+        if "remind_at" in values and _aware(values["remind_at"]) != _aware(task.remind_at):
+            task.reminded = False  # a new time reminds again
+        for key, value in values.items():
+            setattr(task, key, value)
+        if task.repeat and not task.remind_at:
+            raise ValueError("A repeating task needs a reminder time.")
+        s.flush()
         return task.to_dict()
 
 
@@ -257,28 +400,87 @@ def mark_notifications_read(user_id: str, ids: list[int]) -> int:
 # ---------- memories ----------
 
 MAX_MEMORIES = 200
+CATEGORIES = ("personal", "preference", "work", "people", "goal", "health", "other")
+# Checked in this order; the first match names the category. Only a starting point: the user can change it.
+_CATEGORY_WORDS = (
+    ("goal", r"goal|wants? to|plans? to|dream|aim|hopes? to|preparing for|learning"),
+    ("health", r"allerg|diabet|medicine|medication|doctor|blood|asthma|exercise|gym|sleeps?|health"),
+    ("people", r"sister|brother|mother|father|mom|dad|wife|husband|son|daughter|friend|manager|boss|colleague|teacher"),
+    ("work", r"works?|job|office|company|project|client|engineer|developer|meeting|college|university|studies|student"),
+    ("preference", r"prefers?|likes?|loves?|hates?|dislikes?|favou?rite|vegetarian|vegan|repl(?:y|ies)|always|never"),
+    ("personal", r"name is|called|lives?|born|birthday|age|years old|from|speaks?|home|married"),
+)
 
 
-def add_memory(user_id: str, fact: str) -> dict:
+def guess_category(fact: str) -> str:
+    low = fact.lower()
+    return next((name for name, words in _CATEGORY_WORDS if re.search(rf"\b(?:{words})", low)), "other")
+
+
+def _same_fact(text_: str) -> str:
+    """Two facts that differ only in case, spacing or punctuation are the same fact."""
+    return re.sub(r"[\W_]+", " ", text_.lower()).strip()
+
+
+def _refuse_secret(fact: str) -> None:
     from app.agent.safety import secret_kind  # (lazy: keeps the db layer importable on its own)
 
     kind = secret_kind(fact)
     if kind:
         raise ValueError(f"Not saved: this looks like {kind}. Secrets never go into memory; keep them in a password manager.")
+
+
+def _category(value: str | None, fact: str) -> str:
+    if value and value not in CATEGORIES:
+        raise ValueError(f"Category must be one of: {', '.join(CATEGORIES)}.")
+    return value or guess_category(fact)
+
+
+def add_memory(user_id: str, fact: str, category: str | None = None, pinned: bool = False) -> dict:
+    """Saves a fact. One that is already saved is returned as it is, not stored twice."""
+    _refuse_secret(fact)
+    category = _category(category, fact)
     with SessionLocal.begin() as s:
+        for m in s.scalars(select(Memory).where(Memory.user_id == user_id)):
+            if _same_fact(m.fact) == _same_fact(fact) and _same_fact(fact):
+                return {**m.to_dict(), "existing": True}
         count = s.scalar(select(func.count(Memory.id)).where(Memory.user_id == user_id)) or 0
         if count >= MAX_MEMORIES:
             raise ValueError(f"Memory is full ({MAX_MEMORIES} facts). Ask the user which memories to forget.")
-        memory = Memory(user_id=user_id, fact=fact.strip()[:500])
+        memory = Memory(user_id=user_id, fact=fact.strip()[:500], category=category, pinned=pinned)
         s.add(memory)
         s.flush()
         return memory.to_dict()
 
 
 def list_memories(user_id: str, limit: int = MAX_MEMORIES) -> list[dict]:
+    """Pinned first, then newest (so a limited list always keeps the pinned ones)."""
     with SessionLocal() as s:
-        q = select(Memory).where(Memory.user_id == user_id).order_by(Memory.created_at.desc()).limit(limit)
+        q = select(Memory).where(Memory.user_id == user_id).order_by(Memory.pinned.desc(), Memory.created_at.desc(), Memory.id.desc()).limit(limit)
         return [m.to_dict() for m in s.scalars(q)]
+
+
+def update_memory(user_id: str, memory_id: int, fact: str | None = None, category: str | None = None, pinned: bool | None = None) -> dict | None:
+    if fact is not None:
+        _refuse_secret(fact)
+    with SessionLocal.begin() as s:
+        memory = s.get(Memory, memory_id)
+        if memory is None or memory.user_id != user_id:
+            return None
+        if fact is not None and fact.strip():
+            memory.fact = fact.strip()[:500]
+        if category is not None:
+            memory.category = _category(category, memory.fact)
+        if pinned is not None:
+            memory.pinned = pinned
+        return memory.to_dict()
+
+
+def recent_user_messages(user_id: str, limit: int = 60) -> list[str]:
+    """What the user wrote lately, oldest first (to suggest facts worth remembering)."""
+    with SessionLocal() as s:
+        q = select(ChatLog.message).where(ChatLog.user_id == user_id).order_by(ChatLog.created_at.desc(), ChatLog.id.desc()).limit(limit)
+        return list(s.scalars(q))[::-1]
 
 
 def delete_memory(user_id: str, memory_id: int) -> bool:
@@ -293,15 +495,96 @@ def delete_memory(user_id: str, memory_id: int) -> bool:
 # ---------- contacts ----------
 
 MAX_CONTACTS = 2000
-CONTACT_FIELDS = ("name", "phone", "email", "company", "notes", "favorite")
+CONTACT_FIELDS = ("name", "phone", "email", "company", "notes", "favorite", "tags", "birthday")
+EVENT_KINDS = ("call", "email", "message", "meeting", "note")
+
+
+def _contact_values(fields: dict) -> dict:
+    out = {k: v for k, v in fields.items() if k in CONTACT_FIELDS}
+    if "tags" in out:
+        tags = [re.sub(r"[,\s]+", " ", str(t)).strip().lower()[:30] for t in out["tags"] or []]
+        out["tags"] = ",".join(dict.fromkeys(t for t in tags if t))[:200]
+    if out.get("birthday"):
+        try:
+            value = str(out["birthday"]).strip()
+            datetime.strptime(value if len(value) > 5 else f"2000-{value}", "%Y-%m-%d")  # 2000: 02-29 is valid
+            out["birthday"] = value
+        except ValueError:
+            raise ValueError("Birthday must look like 1998-03-12, or 03-12 without the year.")
+    return out
+
+
+def _own_contact(s, user_id: str, contact_id: int) -> Contact:
+    contact = s.get(Contact, contact_id)
+    if contact is None or contact.user_id != user_id:
+        raise LookupError("Contact not found")
+    return contact
+
+
+def add_contact_event(user_id: str, contact_id: int, kind: str, note: str = "") -> dict:
+    """Adds to a contact's history. Anything but a note counts as having been in touch."""
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"Kind must be one of: {', '.join(EVENT_KINDS)}.")
+    with SessionLocal.begin() as s:
+        contact = _own_contact(s, user_id, contact_id)
+        event = ContactEvent(user_id=user_id, contact_id=contact_id, kind=kind, note=note.strip()[:1000])
+        s.add(event)
+        if kind != "note":
+            contact.last_contacted_at = _now()
+        s.flush()
+        return event.to_dict()
+
+
+def contact_history(user_id: str, contact_id: int, limit: int = 100) -> dict:
+    """Everything with one person: past events (newest first) and open follow-up tasks."""
+    with SessionLocal() as s:
+        contact = _own_contact(s, user_id, contact_id)
+        events = s.scalars(select(ContactEvent).where(ContactEvent.user_id == user_id, ContactEvent.contact_id == contact_id)
+                           .order_by(ContactEvent.created_at.desc(), ContactEvent.id.desc()).limit(limit)).all()
+        tasks = s.scalars(select(Task).where(Task.user_id == user_id, Task.contact_id == contact_id, Task.done.is_(False)).order_by(Task.remind_at)).all()
+        return {"contact": contact.to_dict(), "events": [e.to_dict() for e in events], "follow_ups": [t.to_dict() for t in tasks]}
+
+
+def delete_contact_event(user_id: str, contact_id: int, event_id: int) -> bool:
+    with SessionLocal.begin() as s:
+        event = s.get(ContactEvent, event_id)
+        if event is None or event.user_id != user_id or event.contact_id != contact_id:
+            return False
+        s.delete(event)
+        return True
+
+
+def import_contacts(user_id: str, rows: list[dict]) -> dict:
+    """Adds many contacts at once; one whose email or phone is already saved is skipped."""
+    def digits(phone) -> str:
+        return re.sub(r"\D", "", phone or "")[-10:]
+
+    saved = list_contacts(user_id)
+    emails = {c["email"].lower() for c in saved if c["email"]}
+    phones = {digits(c["phone"]) for c in saved if digits(c["phone"])}
+    bare = {c["name"].lower() for c in saved if not c["email"] and not digits(c["phone"])}
+    added, skipped = 0, 0
+    for row in rows:
+        email, phone = (row.get("email") or "").lower(), digits(row.get("phone"))
+        if (email and email in emails) or (phone and phone in phones) or (not email and not phone and row["name"].lower() in bare):
+            skipped += 1
+            continue
+        create_contact(user_id, **row)
+        added += 1
+        emails.add(email)
+        phones.add(phone)
+        if not email and not phone:
+            bare.add(row["name"].lower())
+    return {"added": added, "skipped": skipped}
 
 
 def create_contact(user_id: str, **fields) -> dict:
+    fields = _contact_values(fields)
     with SessionLocal.begin() as s:
         count = s.scalar(select(func.count(Contact.id)).where(Contact.user_id == user_id)) or 0
         if count >= MAX_CONTACTS:
             raise ValueError(f"Contact list is full ({MAX_CONTACTS}).")
-        contact = Contact(user_id=user_id, **{k: v for k, v in fields.items() if k in CONTACT_FIELDS})
+        contact = Contact(user_id=user_id, **fields)
         s.add(contact)
         s.flush()
         return contact.to_dict()
@@ -313,18 +596,19 @@ def list_contacts(user_id: str, query: str = "", limit: int = MAX_CONTACTS) -> l
         q = select(Contact).where(Contact.user_id == user_id)
         if query.strip():
             like = f"%{query.strip().lower()}%"
-            q = q.where(or_(*(func.lower(col).like(like) for col in (Contact.name, Contact.email, Contact.phone, Contact.company))))
+            q = q.where(or_(*(func.lower(col).like(like) for col in (Contact.name, Contact.email, Contact.phone, Contact.company, Contact.tags))))
         q = q.order_by(Contact.favorite.desc(), func.lower(Contact.name)).limit(limit)
         return [c.to_dict() for c in s.scalars(q)]
 
 
 def update_contact(user_id: str, contact_id: int, **fields) -> dict | None:
+    fields = _contact_values(fields)
     with SessionLocal.begin() as s:
         contact = s.get(Contact, contact_id)
         if contact is None or contact.user_id != user_id:
             return None
         for key, value in fields.items():
-            if key in CONTACT_FIELDS and not (key == "name" and not value):  # a contact always keeps a name
+            if not (key == "name" and not value):  # a contact always keeps a name
                 setattr(contact, key, value)
         return contact.to_dict()
 
@@ -334,8 +618,28 @@ def delete_contact(user_id: str, contact_id: int) -> bool:
         contact = s.get(Contact, contact_id)
         if contact is None or contact.user_id != user_id:
             return False
+        s.execute(delete(ContactEvent).where(ContactEvent.user_id == user_id, ContactEvent.contact_id == contact_id))
+        for task in s.scalars(select(Task).where(Task.user_id == user_id, Task.contact_id == contact_id)):
+            task.contact_id = None  # the follow-up stays on the task list
         s.delete(contact)
         return True
+
+
+# ---------- agent runs ----------
+
+def save_run(run_id: str, user_id: str, created_at: float, data: dict) -> None:
+    with SessionLocal.begin() as s:
+        s.merge(AgentRun(id=run_id, user_id=user_id, created_at=created_at, data=json.dumps(data, ensure_ascii=False, default=str)))
+
+
+def load_runs() -> list[dict]:
+    with SessionLocal() as s:
+        return [{"id": r.id, "user_id": r.user_id, "created_at": r.created_at, **json.loads(r.data)} for r in s.scalars(select(AgentRun))]
+
+
+def delete_run(run_id: str) -> None:
+    with SessionLocal.begin() as s:
+        s.execute(delete(AgentRun).where(AgentRun.id == run_id))
 
 
 # ---------- analytics ----------
@@ -381,7 +685,7 @@ def delete_user_data(user_id: str) -> dict:
     with SessionLocal.begin() as s:
         out = {
             model.__tablename__: s.execute(delete(model).where(model.user_id == user_id)).rowcount
-            for model in (Task, Memory, Contact, Notification, ChatLog)
+            for model in (Task, Memory, Contact, ContactEvent, AgentRun, Notification, ChatLog)
         }
     from app.booking import store as booking_store  # bookings live in their own module (same database)
     out["bookings"] = booking_store.delete_for_user(user_id)

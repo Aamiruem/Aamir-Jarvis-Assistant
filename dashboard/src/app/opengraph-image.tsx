@@ -28,7 +28,7 @@ export default async function OpenGraphImage() {
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-          <div style={{ fontSize: 34, letterSpacing: 14, color: "#38e1ff", fontWeight: 700 }}>AZARVIS</div>
+          <div style={{ fontSize: 40, letterSpacing: -1, color: "#38e1ff", fontWeight: 700 }}>Azarvis</div>
           <div style={{ fontSize: 72, fontWeight: 800, lineHeight: 1.05, marginTop: 24 }}>Your AI voice assistant</div>
           <div style={{ fontSize: 32, color: "#8a9bc0", marginTop: 28, lineHeight: 1.35 }}>
             Talk naturally. Azarvis handles reminders, tasks, documents and your PC, hands-free.

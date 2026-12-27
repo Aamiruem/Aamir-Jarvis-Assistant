@@ -23,12 +23,12 @@ AGENTS: dict[str, dict] = {
     "email": {
         "name": "Email Agent",
         "does": "Finds contacts and prepares email drafts (sending needs your approval).",
-        "tools": {"compose_email", "find_contact", "add_contact", "get_time"},
+        "tools": {"compose_email", "find_contact", "add_contact", "log_contact", "get_time"},
     },
     "calendar": {
         "name": "Calendar & Reminder Agent",
         "does": "Creates and reviews tasks, reminders and your schedule.",
-        "tools": {"create_task", "list_tasks", "complete_task", "get_time"},
+        "tools": {"create_task", "update_task", "list_tasks", "complete_task", "get_time"},
     },
     "memory": {
         "name": "Memory Agent",

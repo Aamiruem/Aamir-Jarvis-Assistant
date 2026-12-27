@@ -33,7 +33,7 @@ APPROVAL_TOOLS = {"system_control", "open_website", "open_file", "compose_email"
 # Tools that act or send something: refused once untrusted content tried to give instructions.
 HIGH_IMPACT_TOOLS = {
     "system_control", "open_website", "open_file", "compose_email", "copy_to_clipboard",
-    "remember", "forget", "add_contact",
+    "remember", "forget", "add_contact", "log_contact", "update_task",
 }
 
 _INJECTION = [

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, auth, onSessionExpired } from './api.js';
 import { sessionPlan } from './session.js';
 import { useRoomWatch } from './useRoomWatch.js';
@@ -13,6 +13,7 @@ import { useTheme } from './theme.js';
 import { Brand, toast, Toaster } from './ui.jsx';
 import { ACTION_EVENT, reachWhenReady } from './artActions.js';
 import { share, useInstall } from './pwa.js';
+import { withRealName } from './userName.js';
 
 // Aamir Hussain Azad's portfolio: linked from the top bar and the command palette.
 import { PORTFOLIO_URL } from './siteLinks.js';
@@ -81,21 +82,21 @@ const TABS = [
   { id: 'notes', label: 'Notes', icon: 'notes', hue: 45, isNew: true },
   { id: 'tasks', label: 'Tasks', icon: 'tasks', hue: 38 },
   { id: 'memory', label: 'Memory', icon: 'brain', hue: 330 },
-  { id: 'knowledge', label: 'Voice Agent', icon: 'phone', hue: 205 },
+  { id: 'knowledge', label: 'Voice Agent', icon: 'headset', hue: 205 },
   { id: 'vision', label: 'Vision', icon: 'eye', hue: 160 },
-  { id: 'device', label: 'Device', icon: 'cpu', hue: 205, isNew: true },
-  { id: 'security', label: 'Security Center', icon: 'key', hue: 150, isNew: true },
+  { id: 'device', label: 'Device', icon: 'laptop', hue: 205, isNew: true },
+  { id: 'security', label: 'Security Center', icon: 'shieldLock', hue: 150, isNew: true },
   { id: 'camera', label: 'Camera Lab', icon: 'camera', hue: 190, isNew: true },
-  { id: 'robot', label: 'Robot Lab', icon: 'cpu', hue: 200, isNew: true },
-  { id: 'agents', label: 'Agents', icon: 'target', hue: 190, isNew: true },
+  { id: 'robot', label: 'Robot Lab', icon: 'robot', hue: 200, isNew: true },
+  { id: 'agents', label: 'Agents', icon: 'agents', hue: 190, isNew: true },
   { id: 'files', label: 'Files', icon: 'folder', hue: 40 },
-  { id: 'games', label: 'Brain Gym', icon: 'sparkles', hue: 300, isNew: true },
+  { id: 'games', label: 'Brain Gym', icon: 'puzzle', hue: 300, isNew: true },
   { id: 'contacts', label: 'Contacts', icon: 'contacts', hue: 280 },
   { id: 'account', label: 'Account', icon: 'user', hue: 220 },
   { id: 'admin', label: 'Admin', icon: 'shield', hue: 0, adminOnly: true },
 ].map((t, i) => ({ ...t, key: i + 1 })); // Alt+1 … Alt+9
 // The Command Center sits right after Home on Alt+0, so the older Alt+1…9 shortcuts don't move.
-TABS.splice(1, 0, { id: 'command', label: 'Command Center', icon: 'target', hue: 190, isNew: true, key: 0 });
+TABS.splice(1, 0, { id: 'command', label: 'Command Center', icon: 'dashboard', hue: 190, isNew: true, key: 0 });
 // Cyber Ops (scans of this PC and its own network) sits next to it; no Alt shortcut, so none move.
 TABS.splice(2, 0, { id: 'ops', label: 'Cyber Ops', icon: 'radar', hue: 172, isNew: true });
 // Bookings (real flights/hotels/events with your approval); no Alt shortcut either.
@@ -233,7 +234,8 @@ const welcomeShown = () => {
 };
 
 export default function App() {
-  const [user, setUser] = useState(null);
+  const [account, setUser] = useState(null);
+  const user = useMemo(() => withRealName(account), [account]);
   const [checking, setChecking] = useState(true);
   useEffect(() => {
     if (!checking) writeHint(Boolean(user)); // next visit: download this screen while signing in

@@ -11,6 +11,7 @@ import math
 import operator
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
@@ -69,6 +70,19 @@ class CreateTask(BaseModel):
         description="When to send a reminder notification, as ISO-8601 with offset, e.g. '2026-11-02T17:00:00+05:30'. "
         "Work it out from the current time in your context. Omit if the user didn't ask to be reminded.",
     )
+    priority: Literal["high", "normal", "low"] = Field("normal", description="high only when the user says it is urgent or important.")
+    repeat: Literal["", "daily", "weekdays", "weekly", "monthly"] = Field("", description="For repeating reminders ('every day at 8'). Needs remind_at (the first time).")
+    subtasks: list[str] = Field([], description="Steps, when the user lists them or asks for a breakdown.")
+    contact_id: int | None = Field(None, description="For a follow-up with someone in the contact list: their id from find_contact.")
+
+
+class UpdateTask(BaseModel):
+    task_id: int = Field(description="ID of the task (from list_tasks).")
+    title: str | None = Field(None, description="New title.")
+    remind_at: str | None = Field(None, description="New reminder time, ISO-8601 with offset ('snooze', 'move it to tomorrow').")
+    priority: Literal["high", "normal", "low"] | None = None
+    notes: str | None = Field(None, description="New notes; replaces the old ones.")
+    repeat: Literal["", "daily", "weekdays", "weekly", "monthly"] | None = Field(None, description="Empty string stops repeating.")
 
 
 class ListTasks(BaseModel):
@@ -85,6 +99,7 @@ class GetWeather(BaseModel):
 
 class Remember(BaseModel):
     fact: str = Field(description="One durable fact about the user, written in third person, e.g. 'Prefers vegetarian food.'")
+    category: Literal["personal", "preference", "work", "people", "goal", "health", "other"] | None = Field(None, description="What kind of fact it is.")
 
 
 class Forget(BaseModel):
@@ -202,6 +217,12 @@ class AddContact(BaseModel):
     notes: str | None = Field(None, description="Anything else worth keeping.")
 
 
+class LogContact(BaseModel):
+    contact_id: int = Field(description="The contact's id from find_contact.")
+    kind: Literal["call", "email", "message", "meeting", "note"] = Field(description="What happened.")
+    note: str = Field("", description="What it was about, in one or two sentences.")
+
+
 # ---------- implementations ----------
 
 def get_time(args: GetTime, ctx: ToolContext) -> dict:
@@ -248,7 +269,20 @@ def search_knowledge(args: SearchKnowledge, ctx: ToolContext) -> dict:
 
 
 def create_task(args: CreateTask, ctx: ToolContext) -> dict:
-    return sql.create_task(ctx.user_id, args.title, args.due, parse_when(args.remind_at))
+    return sql.create_task(
+        ctx.user_id, args.title, args.due, parse_when(args.remind_at), priority=args.priority, repeat=args.repeat,
+        subtasks=[{"title": s} for s in args.subtasks], contact_id=args.contact_id,
+    )
+
+
+def update_task(args: UpdateTask, ctx: ToolContext) -> dict:
+    fields = args.model_dump(exclude={"task_id"}, exclude_none=True)
+    if "remind_at" in fields:
+        fields["remind_at"] = parse_when(fields["remind_at"])
+    task = sql.update_task(ctx.user_id, args.task_id, **fields)
+    if task is None:
+        raise ValueError(f"No task with id {args.task_id}")
+    return task
 
 
 def list_tasks(args: ListTasks, ctx: ToolContext) -> dict:
@@ -285,7 +319,7 @@ def get_weather(args: GetWeather, ctx: ToolContext) -> dict:
 
 
 def remember(args: Remember, ctx: ToolContext) -> dict:
-    return sql.add_memory(ctx.user_id, args.fact)
+    return sql.add_memory(ctx.user_id, args.fact, args.category)
 
 
 def forget(args: Forget, ctx: ToolContext) -> dict:
@@ -409,6 +443,10 @@ def add_contact(args: AddContact, ctx: ToolContext) -> dict:
     return sql.create_contact(ctx.user_id, **args.model_dump())
 
 
+def log_contact(args: LogContact, ctx: ToolContext) -> dict:
+    return sql.add_contact_event(ctx.user_id, args.contact_id, args.kind, args.note)
+
+
 def run_diagnostic(args: RunDiagnostic, ctx: ToolContext) -> dict:
     """Runs a Cyber Ops quick action (app/ops) and returns its result for the model to explain."""
     from app.ops import actions as ops_actions
@@ -520,7 +558,8 @@ TOOLS: dict[str, tuple[str, type[BaseModel], callable]] = {
         "Search the user's uploaded documents (PDFs, notes). Use whenever the user asks about their files, notes, or documents.",
         SearchKnowledge, search_knowledge,
     ),
-    "create_task": ("Add a task to the user's to-do list, optionally with a timed reminder notification.", CreateTask, create_task),
+    "create_task": ("Add a task to the user's to-do list, optionally with a timed (and repeating) reminder notification, a priority and steps.", CreateTask, create_task),
+    "update_task": ("Change an existing task: new time (snooze, reschedule), title, priority, notes or repetition.", UpdateTask, update_task),
     "list_tasks": ("List the user's tasks.", ListTasks, list_tasks),
     "complete_task": ("Mark a task as done by its ID.", CompleteTask, complete_task),
     "get_weather": ("Get current weather and a 2-day forecast for a city.", GetWeather, get_weather),
@@ -560,6 +599,11 @@ TOOLS: dict[str, tuple[str, type[BaseModel], callable]] = {
         FindContact, find_contact,
     ),
     "add_contact": ("Save a new person to the user's contact list.", AddContact, add_contact),
+    "log_contact": (
+        "Add to a contact's history that the user called, emailed, messaged or met them, or a note about them. Use when the "
+        "user says so ('I just spoke to Rahul about the invoice').",
+        LogContact, log_contact,
+    ),
     "system_status": ("Get this PC's CPU, memory and disk usage, free disk space and battery level.", SystemStatus, get_system_status),
     "find_files": (
         "Find files on the user's computer by name, in their Desktop, Documents, Downloads, Pictures, Music and Videos "

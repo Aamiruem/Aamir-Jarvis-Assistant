@@ -2,10 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { EmptyState, PageHeader, toast } from '../ui.jsx';
+import { contactsToCsv, parseContactsFile } from '../contactFiles.js';
+import { downloadText } from '../download.js';
+import { daysToBirthday } from '../localTime.js';
+import ContactDetails from './ContactDetails.jsx';
+import './Workspace.css';
 
 // Address book. Azarvis reads it too (find_contact tool), so "email Priya about tomorrow's
 // leave" picks up Priya's address. Call / WhatsApp / email open the right app on this PC.
-const BLANK = { name: '', phone: '', email: '', company: '', notes: '', favorite: false };
+const BLANK = { name: '', phone: '', email: '', company: '', notes: '', favorite: false, tags: [], birthday: '' };
 
 const initials = (name) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -23,7 +28,7 @@ function Avatar({ name, size = '' }) {
 }
 
 function ContactForm({ initial, onSave, onClose }) {
-  const [form, setForm] = useState(initial);
+  const [form, setForm] = useState({ ...initial, tags: (initial.tags || []).join(', ') });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const first = useRef(null);
@@ -37,7 +42,7 @@ function ContactForm({ initial, onSave, onClose }) {
     setSaving(true);
     try {
       const clean = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, typeof v === 'string' ? v.trim() || null : v]));
-      await onSave(clean);
+      await onSave({ ...clean, tags: (clean.tags || '').split(',').map((t) => t.trim()).filter(Boolean) });
       onClose();
     } catch (err) {
       setError(err.message);
@@ -59,6 +64,10 @@ function ContactForm({ initial, onSave, onClose }) {
           <label className="field">Email<input type="email" value={form.email || ''} onChange={set('email')} maxLength={254} placeholder="priya@example.com" /></label>
         </div>
         <label className="field">Company or relation<input value={form.company || ''} onChange={set('company')} maxLength={120} placeholder="Manager at Infosys" /></label>
+        <div className="field-row">
+          <label className="field">Tags<input value={form.tags} onChange={set('tags')} maxLength={200} placeholder="family, client" /></label>
+          <label className="field">Birthday<input value={form.birthday || ''} onChange={set('birthday')} maxLength={10} pattern="(\d{4}-)?\d{2}-\d{2}" title="1998-03-12, or 03-12 without the year" placeholder="1998-03-12 or 03-12" /></label>
+        </div>
         <label className="field">Notes<textarea value={form.notes || ''} onChange={set('notes')} maxLength={500} rows={2} placeholder="Birthday 12 March, prefers calls after 6pm" /></label>
         <label className="check-row"><input type="checkbox" checked={Boolean(form.favorite)} onChange={set('favorite')} /> Favourite</label>
         {error && <div className="error">{error}</div>}
@@ -75,6 +84,9 @@ export default function ContactsPanel({ initialQuery = '', onAsk }) {
   const [contacts, setContacts] = useState([]);
   const [query, setQuery] = useState(initialQuery);
   const [editing, setEditing] = useState(null); // contact being edited, or BLANK for a new one
+  const [viewing, setViewing] = useState(null); // contact whose history is open
+  const [tag, setTag] = useState('');
+  const fileRef = useRef(null);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
 
@@ -100,27 +112,49 @@ export default function ContactsPanel({ initialQuery = '', onAsk }) {
     toast(`${c.name} deleted`);
     load();
   };
+  const importFile = async (file) => {
+    if (!file) return;
+    setError('');
+    try {
+      const rows = parseContactsFile(file.name, await file.text()).slice(0, 1000);
+      if (!rows.length) throw new Error('No contacts found in that file. Use a .vcf file, or a CSV with a Name column.');
+      if (!window.confirm(`Add ${rows.length} ${rows.length === 1 ? 'contact' : 'contacts'} from ${file.name}? People you already have are skipped.`)) return;
+      const r = await api.importContacts(rows);
+      toast(`${r.added} added${r.skipped ? `, ${r.skipped} already saved` : ''}`);
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
   const copy = (text, what) => navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast("Couldn't copy", 'error'));
 
   const { favorites, groups } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const shown = q
-      ? contacts.filter((c) => [c.name, c.email, c.phone, c.company, c.notes].some((v) => v?.toLowerCase().includes(q)))
-      : contacts;
+    const shown = contacts
+      .filter((c) => !tag || c.tags?.includes(tag))
+      .filter((c) => !q || [c.name, c.email, c.phone, c.company, c.notes, ...(c.tags || [])].some((v) => v?.toLowerCase().includes(q)));
     const groups = new Map();
     for (const c of [...shown].sort((a, b) => a.name.localeCompare(b.name))) {
       const letter = /[a-z]/i.test(c.name[0]) ? c.name[0].toUpperCase() : '#';
       if (!groups.has(letter)) groups.set(letter, []);
       groups.get(letter).push(c);
     }
-    return { favorites: q ? [] : contacts.filter((c) => c.favorite), groups: [...groups] };
-  }, [contacts, query]);
+    return { favorites: q || tag ? [] : contacts.filter((c) => c.favorite), groups: [...groups] };
+  }, [contacts, query, tag]);
+  const tags = useMemo(() => [...new Set(contacts.flatMap((c) => c.tags || []))].sort(), [contacts]);
+  const birthdays = useMemo(
+    () => contacts.map((c) => ({ c, days: daysToBirthday(c.birthday) })).filter((x) => x.days !== null && x.days <= 14).sort((a, b) => a.days - b.days),
+    [contacts],
+  );
 
   return (
     <div className="panel">
       <PageHeader icon="contacts" hue={160} title="Contacts" subtitle="Your address book. Ask Azarvis “email Priya about tomorrow” and it uses these details.">
         <span className="stat-pill"><strong>{contacts.length}</strong> {contacts.length === 1 ? 'contact' : 'contacts'}</span>
+        <button className="btn" onClick={() => fileRef.current?.click()} title="From a .vcf or .csv file"><Icon name="upload" size="1em" /> Import</button>
+        {contacts.length > 0 && <button className="btn" onClick={() => downloadText('azarvis-contacts.csv', `\ufeff${contactsToCsv(contacts)}`, 'text/csv')}><Icon name="download" size="1em" /> Export</button>}
         <button className="btn primary" onClick={() => setEditing(BLANK)}><Icon name="plus" /> Add contact</button>
+        <input ref={fileRef} type="file" accept=".vcf,.csv,text/vcard,text/csv" hidden aria-label="Import contacts" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ''; }} />
       </PageHeader>
       {error && <div className="error">{error}</div>}
 
@@ -132,6 +166,15 @@ export default function ContactsPanel({ initialQuery = '', onAsk }) {
             {query && <button className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search"><Icon name="x" size="0.9em" /></button>}
           </label>
         </div>
+      )}
+
+      {tags.length > 0 && (
+        <div className="ws-filters" role="group" aria-label="Filter by tag" style={{ marginBottom: 12 }}>
+          {tags.map((t) => <button key={t} type="button" className="ws-filter" aria-pressed={tag === t} onClick={() => setTag((x) => (x === t ? '' : t))}>{t}</button>)}
+        </div>
+      )}
+      {birthdays.length > 0 && (
+        <p className="ws-row"><Icon name="gift" size="1.1em" className="ws-on" /> {birthdays.map(({ c, days }) => `${c.name}: ${days === 0 ? 'birthday today' : days === 1 ? 'birthday tomorrow' : `birthday in ${days} days`}`).join(' · ')}</p>
       )}
 
       {favorites.length > 0 && (
@@ -162,16 +205,18 @@ export default function ContactsPanel({ initialQuery = '', onAsk }) {
                   <Avatar name={c.name} />
                   <div className="grow item-body">
                     <span className="item-title">
-                      {c.name}
+                      <button type="button" className="item-title as-button" title="History and follow-ups" onClick={() => setViewing(c)}>{c.name}</button>
                       {c.company && <span className="muted contact-company"> · {c.company}</span>}
                     </span>
                     <span className="item-meta">
                       {c.phone && <button className="tag link" onClick={() => copy(c.phone, 'Number')} title="Copy number"><Icon name="phone" size="1em" /> {c.phone}</button>}
                       {c.email && <button className="tag link" onClick={() => copy(c.email, 'Email')} title="Copy email"><Icon name="mail" size="1em" /> {c.email}</button>}
+                      {c.tags?.map((t) => <span key={t} className="tag">{t}</span>)}
                       {c.notes && <span className="tag" title={c.notes}>{c.notes.length > 40 ? c.notes.slice(0, 40) + '…' : c.notes}</span>}
                     </span>
                   </div>
                   <div className="contact-actions">
+                    <button className="icon-btn" title="History and follow-ups" aria-label={`History with ${c.name}`} onClick={() => setViewing(c)}><Icon name="clock" size="1em" /></button>
                     {c.phone && <a className="icon-btn" href={`tel:${digits(c.phone)}`} title={`Call ${c.name}`} aria-label={`Call ${c.name}`}><Icon name="phone" size="1em" /></a>}
                     {c.phone && (
                       <a className="icon-btn" href={`https://wa.me/${digits(c.phone)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp" aria-label={`WhatsApp ${c.name}`}>
@@ -197,6 +242,7 @@ export default function ContactsPanel({ initialQuery = '', onAsk }) {
         ))
       )}
 
+      {viewing && <ContactDetails contact={viewing} onClose={() => setViewing(null)} onChanged={load} />}
       {editing && <ContactForm initial={{ ...BLANK, ...editing }} onSave={save} onClose={() => setEditing(null)} />}
     </div>
   );

@@ -170,6 +170,11 @@ export class MongoConversationRepository {
     if (mongoose.isValidObjectId(id)) await Conversation.deleteOne({ _id: id, userId });
   }
 
+  async setSummary(id, summary, summarized) {
+    // timestamps off: a summary isn't activity, so the chat keeps its place in the list
+    await Conversation.updateOne({ _id: id }, { summary, summarized }, { timestamps: false });
+  }
+
   async appendMessages(id, messages) {
     await Conversation.updateOne({ _id: id }, { $push: { messages: { $each: messages } } });
   }

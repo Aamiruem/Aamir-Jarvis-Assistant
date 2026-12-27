@@ -17,6 +17,7 @@ const run = {
 const api = {
   orchestratorRuns: vi.fn(async () => [run]),
   orchestratorRun: vi.fn(async () => run),
+  pendingApprovals: vi.fn(async () => []),
   startRun: vi.fn(),
   runAction: vi.fn(),
   retrySubtask: vi.fn(),

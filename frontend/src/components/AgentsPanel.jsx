@@ -4,6 +4,7 @@ import { Icon } from '../icons.jsx';
 import { PageHeader, toast } from '../ui.jsx';
 import MarkdownView from './MarkdownView.jsx';
 import './AgentsPanel.css';
+import './Workspace.css';
 import { openTab, reach } from '../artActions.js';
 
 // Agents: one instruction → a plan → specialist agents running in parallel → verification →
@@ -23,7 +24,7 @@ const EXAMPLES = [
 ];
 const TOOL_LABEL = {
   compose_email: 'Open an email draft', open_website: 'Open a website', open_file: 'Open a file', system_control: 'Control this PC',
-  copy_to_clipboard: 'Copy to the clipboard', add_contact: 'Save a contact',
+  copy_to_clipboard: 'Copy to the clipboard', add_contact: 'Save a contact', update_task: 'Change a task', log_contact: "Add to a contact's history",
 };
 
 const ago = (t) => {
@@ -48,6 +49,39 @@ function ApprovalBody({ a }) {
     );
   }
   return <pre className="ag-json">{JSON.stringify(a.input, null, 2)}</pre>;
+}
+
+/** Everything still waiting for a yes or no in your other runs, in one place. */
+function Inbox({ items, onDecide, onOpen }) {
+  const [busy, setBusy] = useState(false);
+  const decide = async (a, approve) => {
+    setBusy(true);
+    try {
+      await onDecide(a, approve);
+    } catch (e) {
+      toast(e.message || 'That did not work.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="ws-card" aria-label="Waiting for your approval">
+      <header><Icon name="bell" size="1.1em" /><h3>{items.length} waiting for your approval in other runs</h3></header>
+      <ul className="ws-list">
+        {items.map((a) => (
+          <li key={`${a.run_id}-${a.id}`} style={{ flexWrap: 'wrap' }}>
+            <div className="grow">
+              <strong>{TOOL_LABEL[a.tool] || a.tool}</strong>
+              <button type="button" className="item-title as-button muted small" style={{ display: 'block' }} onClick={() => onOpen(a.run_id)}>{a.run_instruction}</button>
+              <details className="ws-source"><summary className="small">What exactly</summary><ApprovalBody a={a} /></details>
+            </div>
+            <button type="button" className="btn primary sm" disabled={busy} onClick={() => decide(a, true)}>Approve</button>
+            <button type="button" className="btn sm" disabled={busy} onClick={() => decide(a, false)}>Reject</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function RunView({ run, onChange }) {
@@ -148,10 +182,14 @@ export default function AgentsPanel({ initialInstruction = '' }) {
   const [text, setText] = useState(initialInstruction);
   const [runs, setRuns] = useState(null);
   const [current, setCurrent] = useState(null);
+  const [waiting, setWaiting] = useState([]); // approvals across all runs
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
 
-  const loadRuns = useCallback(() => api.orchestratorRuns().then((r) => { setRuns(r); setError(''); return r; }).catch((e) => { setError(e.message || 'The AI service is not reachable.'); setRuns([]); return []; }), []);
+  const loadRuns = useCallback(() => {
+    api.pendingApprovals().then(setWaiting).catch(() => {});
+    return api.orchestratorRuns().then((r) => { setRuns(r); setError(''); return r; }).catch((e) => { setError(e.message || 'The AI service is not reachable.'); setRuns([]); return []; });
+  }, []);
   useEffect(() => {
     loadRuns().then((r) => r[0] && setCurrent((c) => c ?? r[0]));
   }, [loadRuns]);
@@ -187,6 +225,7 @@ export default function AgentsPanel({ initialInstruction = '' }) {
     { x: 85, y: 30, label: 'Content', hint: 'A week of content in Agent Studio', run: () => openTab('studio') },
     { x: 51, y: 66, label: 'Run agents', hint: 'Start the instruction you typed', run: () => (text.trim().length >= 3 ? start() : reach('.ag-compose textarea')) },
   ];
+  const others = waiting.filter((a) => a.run_id !== current?.id); // the open run shows its own
   const changed = (run) => {
     setCurrent(run);
     loadRuns();
@@ -194,7 +233,7 @@ export default function AgentsPanel({ initialInstruction = '' }) {
 
   return (
     <div className="panel ag">
-      <PageHeader icon="target" hue={190} title="Agents" art="/art/agents.webp" spots={spots} artAlt="An operator at a control desk surrounded by screens for coding, outreach, data analysis and monitoring agents" subtitle="Give one instruction. Azarvis plans it, runs specialist agents in parallel, checks the results, and asks before anything acts for you." />
+      <PageHeader icon="agents" hue={190} title="Agents" art="/art/agents.webp" spots={spots} artAlt="An operator at a control desk surrounded by screens for coding, outreach, data analysis and monitoring agents" subtitle="Give one instruction. Azarvis plans it, runs specialist agents in parallel, checks the results, and asks before anything acts for you." />
 
       <form className="ag-compose" onSubmit={start}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Describe everything you need done, in one go…" aria-label="Instruction for the agents"
@@ -210,11 +249,19 @@ export default function AgentsPanel({ initialInstruction = '' }) {
 
       {error && <p className="ag-error" role="alert"><Icon name="alert" size="1em" /> {error}</p>}
 
+      {others.length > 0 && (
+        <Inbox
+          items={others}
+          onDecide={(a, approve) => api.decideApproval(a.run_id, a.id, approve).then(loadRuns)}
+          onOpen={(id) => api.orchestratorRun(id).then(setCurrent).catch((e) => toast(e.message, 'error'))}
+        />
+      )}
+
       <div className="ag-layout">
         <aside className="ag-list" aria-label="Your runs">
           <h3>Runs</h3>
           {runs === null && <p className="muted small">Loading…</p>}
-          {runs?.length === 0 && <p className="muted small">No runs yet. Your runs stay here while Azarvis is running.</p>}
+          {runs?.length === 0 && <p className="muted small">No runs yet. Your runs are saved here.</p>}
           {runs?.map((r) => (
             <button key={r.id} type="button" className={`ag-list-item ${current?.id === r.id ? 'on' : ''}`} onClick={() => setCurrent(r)}>
               <Badge status={r.status} />
@@ -225,7 +272,7 @@ export default function AgentsPanel({ initialInstruction = '' }) {
         </aside>
         {current ? <RunView key={current.id} run={current} onChange={changed} /> : (
           <div className="ag-empty">
-            <Icon name="target" size="2em" />
+            <Icon name="agents" size="2em" />
             <p>Start a run above. You'll see each agent's progress, a checked summary, and anything waiting for your approval.</p>
           </div>
         )}

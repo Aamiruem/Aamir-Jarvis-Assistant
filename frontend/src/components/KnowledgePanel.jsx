@@ -3,9 +3,12 @@ import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { EmptyState, PageHeader, toast } from '../ui.jsx';
 import { askAzarvis, reach } from '../artActions.js';
+import DocumentViewer from './DocumentViewer.jsx';
+import MarkdownView from './MarkdownView.jsx';
+import './Workspace.css';
 
-const ACCEPT = ['.pdf', '.txt', '.md'];
-const okType = (f) => ACCEPT.some((ext) => f.name.toLowerCase().endsWith(ext));
+// Used until the AI service says what it reads (api.documentFormats).
+const FORMATS = { extensions: ['.pdf', '.docx', '.pptx', '.xlsx', '.csv', '.txt', '.md', '.html', '.png', '.jpg', '.jpeg', '.webp'], max_mb: 20 };
 
 /** Wraps every word of the query found in text in <mark>. */
 function Highlight({ text, query }) {
@@ -27,6 +30,11 @@ export default function KnowledgePanel() {
   const [docs, setDocs] = useState([]);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState(null);
+  const [answer, setAnswer] = useState(null); // { answer, sources } for the question in `searched`
+  const [asking, setAsking] = useState(false);
+  const [picked, setPicked] = useState([]); // doc_ids to ask; none = all
+  const [open, setOpen] = useState(null); // document being viewed
+  const [formats, setFormats] = useState(FORMATS);
   const [searched, setSearched] = useState('');
   const [progress, setProgress] = useState(null); // { done, total, name }
   const [dragging, setDragging] = useState(false);
@@ -40,26 +48,33 @@ export default function KnowledgePanel() {
       .then(setDocs)
       .catch((e) => setError(e.message))
       .finally(() => setLoaded(true));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.documentFormats().then((f) => f?.extensions?.length && setFormats(f)).catch(() => {});
+  }, []);
+  const okType = (f) => formats.extensions.some((ext) => f.name.toLowerCase().endsWith(ext));
 
   const upload = async (fileList) => {
     const files = [...fileList];
     const bad = files.filter((f) => !okType(f));
     const good = files.filter(okType);
-    setError(bad.length ? `Skipped ${bad.map((f) => f.name).join(', ')}: only PDF, .txt and .md files are supported.` : '');
+    setError(bad.length ? `Skipped ${bad.map((f) => f.name).join(', ')}: this kind of file isn't supported.` : '');
     if (!good.length) return;
-    try {
-      for (const [i, f] of good.entries()) {
-        setProgress({ done: i, total: good.length, name: f.name });
+    // One file that can't be read doesn't stop the others.
+    const failed = [];
+    for (const [i, f] of good.entries()) {
+      setProgress({ done: i, total: good.length, name: f.name });
+      try {
         await api.uploadDocument(f);
+      } catch (err) {
+        failed.push(`${f.name}: ${err.message}`);
       }
-      toast(good.length === 1 ? `Indexed ${good[0].name}` : `Indexed ${good.length} documents`);
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setProgress(null);
     }
+    setProgress(null);
+    const read = good.length - failed.length;
+    if (failed.length) setError((e) => [e, ...failed].filter(Boolean).join(' '));
+    if (read) toast(read === 1 && good.length === 1 ? `Added ${good[0].name}` : `Added ${read} ${read === 1 ? 'document' : 'documents'}`);
+    await load();
   };
 
   const onDrop = (e) => {
@@ -68,12 +83,27 @@ export default function KnowledgePanel() {
     if (!progress) upload(e.dataTransfer.files);
   };
 
-  const search = async (e) => {
-    e.preventDefault();
-    if (!query.trim()) return;
-    setSearched(query.trim());
-    setHits(await api.searchDocuments(query.trim()).catch((err) => { setError(err.message); return []; }));
+  /** Enter or "Ask": an answer written from the documents. "Find passages": the matching text only, no AI. */
+  const search = async (e, withAi = true) => {
+    e?.preventDefault();
+    const q = query.trim();
+    if (!q || asking) return;
+    setAsking(true);
+    setSearched(q);
+    setHits(null);
+    setAnswer(null);
+    setError('');
+    try {
+      if (withAi) setAnswer(await api.askDocuments(q, picked));
+      else setHits(await api.searchDocuments(q, picked));
+    } catch (err) {
+      setError(err.message);
+      if (withAi) setHits(await api.searchDocuments(q, picked).catch(() => null)); // the passages still help
+    } finally {
+      setAsking(false);
+    }
   };
+  const pick = (id) => setPicked((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   // A public web page (your portfolio, an article, documentation) read into the knowledge base.
   const addPage = async (e) => {
     e.preventDefault();
@@ -83,7 +113,7 @@ export default function KnowledgePanel() {
     setError('');
     try {
       const page = await api.addWebPage(/^https?:\/\//i.test(link) ? link : `https://${link}`);
-      toast(`Learned “${page.title}” (${page.chunks} chunks)`);
+      toast(`Learned “${page.title}” (${page.chunks} passages)`);
       setUrl('');
       await load();
     } catch (err) {
@@ -92,7 +122,7 @@ export default function KnowledgePanel() {
       setFetching(false);
     }
   };
-  const remove = (d) => api.deleteDocument(d.doc_id).then(() => { toast(`Removed ${d.source}`); load(); });
+  const remove = (d) => api.deleteDocument(d.doc_id).then(() => { toast(`Removed ${d.source}`); setPicked((ids) => ids.filter((x) => x !== d.doc_id)); load(); }).catch((e) => setError(e.message));
 
   return (
     <div className="panel">
@@ -106,18 +136,18 @@ export default function KnowledgePanel() {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
-        <input type="file" multiple accept={ACCEPT.join(',')} hidden disabled={Boolean(progress)} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
+        <input type="file" multiple accept={formats.extensions.join(',')} hidden disabled={Boolean(progress)} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
         <span className="badge-icon lg" style={{ '--hue': 205 }}><Icon name="upload" /></span>
         {progress ? (
           <>
-            <strong>Indexing {progress.name}…</strong>
+            <strong>Reading {progress.name}…</strong>
             <span className="muted">{progress.done + 1} of {progress.total}</span>
             <div className="progress"><i style={{ width: `${((progress.done + 0.5) / progress.total) * 100}%` }} /></div>
           </>
         ) : (
           <>
             <strong>Drop files here or click to upload</strong>
-            <span className="muted">PDF, .txt or .md · split into chunks and indexed for search</span>
+            <span className="muted">PDF, Word, PowerPoint, Excel, CSV, text, code or a photo of a page · up to {formats.max_mb} MB each</span>
           </>
         )}
       </label>
@@ -143,10 +173,11 @@ export default function KnowledgePanel() {
         <ul className="card-grid">
           {docs.map((d) => (
             <li key={d.doc_id} className="doc-card">
+              <input type="checkbox" className="ws-check" checked={picked.includes(d.doc_id)} onChange={() => pick(d.doc_id)} aria-label={`Ask only ${d.source}`} title="Ask only the ticked documents" />
               <span className="badge-icon" style={{ '--hue': d.source.toLowerCase().endsWith('.pdf') ? 0 : 205 }}><Icon name="file" /></span>
               <div className="grow item-body">
-                <span className="item-title" title={d.source}>{d.source}</span>
-                <small className="muted">{d.chunks} {d.chunks === 1 ? 'chunk' : 'chunks'} indexed</small>
+                <button type="button" className="item-title as-button" title={`Open ${d.source}`} style={{ maxWidth: '100%' }} onClick={() => setOpen(d)}>{d.source}</button>
+                <small className="muted">{d.chunks} {d.chunks === 1 ? 'passage' : 'passages'}{d.added_at ? ` · ${new Date(d.added_at * 1000).toLocaleDateString()}` : ''}</small>
               </div>
               <button className="icon-btn" title="Remove" aria-label={`Remove ${d.source}`} onClick={() => remove(d)}><Icon name="trash" size="1em" /></button>
             </li>
@@ -158,8 +189,25 @@ export default function KnowledgePanel() {
       <form className="composer-card" onSubmit={search}>
         <Icon name="search" className="accent-icon" />
         <input className="grow" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. How many days of paid leave do I get?" aria-label="Search documents" />
-        <button className="btn primary" disabled={!query.trim()}>Search</button>
+        <button type="button" className="btn" disabled={asking || !query.trim()} onClick={() => search(null, false)}>Find passages</button>
+        <button className="btn primary" disabled={asking || !query.trim()}>{asking ? 'Reading…' : 'Ask'}</button>
       </form>
+      <p className="ws-row muted small">
+        {picked.length ? `Asking ${picked.length} of ${docs.length} documents.` : 'Asking all your documents. Tick some above to ask only those.'}
+        {picked.length > 0 && <button type="button" className="ws-filter" onClick={() => setPicked([])}>Ask all</button>}
+      </p>
+      {answer && (
+        <section className="ws-card" aria-live="polite">
+          <header><h3>{searched}</h3></header>
+          <div className="ws-result"><MarkdownView source={answer.answer} /></div>
+          {answer.sources.map((s) => (
+            <details key={s.number} className="ws-source">
+              <summary>[{s.number}] {s.source}</summary>
+              <p className="ws-passage"><Highlight text={s.text} query={searched} /></p>
+            </details>
+          ))}
+        </section>
+      )}
       {hits && hits.length === 0 && <p className="muted">No matches for “{searched}”.</p>}
       {hits?.map((h, i) => (
         <article key={i} className="card hit">
@@ -171,6 +219,7 @@ export default function KnowledgePanel() {
           <p><Highlight text={h.text.length > 500 ? h.text.slice(0, 500) + '…' : h.text} query={searched} /></p>
         </article>
       ))}
+      {open && <DocumentViewer key={open.doc_id} doc={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

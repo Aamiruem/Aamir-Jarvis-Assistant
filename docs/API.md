@@ -97,8 +97,15 @@ Interactive docs: **http://localhost:8000/docs**. Every route except `/health` n
 | | POST | `/notifications/read` | `{ids: []}` |
 | Memory | GET | `/memories` | |
 | | POST | `/memories` | `{fact}` (max 200 per user) |
-| | DELETE | `/memories/{id}` | |
-| Vision | POST | `/vision/analyze` | multipart `file`, `question?`, `use_llm?` → faces, stats, description |
+| | PATCH · DELETE | `/memories/{id}` | change `fact`, `category`, `pinned` · delete |
+| | POST | `/memories/import`, `/memories/suggest` | add many · AI suggestions from recent chats (nothing is saved) |
+| Tasks (AI) | POST | `/tasks/prioritize`, `/tasks/breakdown` | suggested order · suggested steps for `{title, notes}` |
+| Contacts (more) | POST | `/contacts/import`, `/contacts/{id}/draft` | add many · write a message `{purpose, channel}` (never sent) |
+| | GET · POST | `/contacts/{id}/history` | calls, emails, meetings and open follow-ups · add one |
+| Files (more) | GET | `/rag/formats`, `/rag/documents/{id}` | accepted file types · the text of one document |
+| | POST | `/rag/documents/{id}/summary` | AI summary; `/rag/search` and `/rag/query` also take `doc_ids` |
+| Chat (more) | GET | `/chat/models` | the AI services with a key, for the picker (`provider` in `/chat/stream`) |
+| Vision | POST | `/vision/analyze` | multipart `file`, `question?`, `use_llm?`, `mode?` (`describe`, `text`, `document`, `translate`, `objects`, `explain`) → faces, stats, description |
 | NLP | POST | `/nlp/analyze` | `{text}` → intent, sentiment, entities |
 | | POST | `/nlp/retrain` | **admin** |
 | Analytics | GET | `/stats` | this user's usage |
@@ -106,7 +113,8 @@ Interactive docs: **http://localhost:8000/docs**. Every route except `/health` n
 | Account | DELETE | `/me/data` | erase this user's tasks, memories, notifications, logs, documents, files |
 | Command Center | GET | `/command-center` | the dashboard in one call: status, AI core, agents (tool use in the last 24 h), today's timeline, live feed, this PC's CPU/RAM/disk/network, memory counts, AI providers (key set / not linked, Ollama models, Claude Code/Cursor/Copilot installed). Via the gateway: `/api/ai/command-center` |
 | Orchestrator | POST | `/orchestrator/runs` | `{instruction}` → a multi-agent run: Claude plans subtasks (structured output), specialist agents run in parallel (max 3), results are verified; actions that act for the user wait for approval |
-| | GET | `/orchestrator/runs`, `/orchestrator/runs/{id}` | this user's runs (in memory while the AI service runs) |
+| | GET | `/orchestrator/runs`, `/orchestrator/runs/{id}` | this user's runs (saved in the database) |
+| | GET | `/orchestrator/approvals` | everything waiting for approval, across runs |
 | | POST | `/orchestrator/runs/{id}/pause` · `resume` · `cancel` | run control |
 | | POST | `/orchestrator/runs/{id}/subtasks/{sid}/retry` | retry a failed/skipped subtask of a finished run |
 | | POST | `/orchestrator/runs/{id}/approvals/{aid}` | `{approve: bool}`: runs the prepared action, or rejects it |
@@ -125,6 +133,7 @@ Each SSE line is `data: {json}`:
 |---|---|---|
 | `conversation` | `id, title` | (gateway only) which MongoDB conversation this turn belongs to |
 | `nlp` | `intent, confidence, sentiment, entities` | ML analysis of the user's message |
+| `provider` | `id, name, model, switched` | which AI answers; `switched` = the first choice failed |
 | `text` | `text` | a chunk of Jarvis's reply |
 | `tool` | `name, input, ok` | Jarvis called a tool |
 | `error` | `message` | something went wrong |
@@ -132,7 +141,7 @@ Each SSE line is `data: {json}`:
 
 ### Agent tools
 `get_time`, `calculate`, `get_weather`, `wikipedia`, `search_knowledge` (RAG), `create_task`
-(with reminders), `list_tasks`, `complete_task`, `remember`, `forget`, plus Anthropic's hosted
+(with reminders), `list_tasks`, `complete_task`, `update_task`, `log_contact`, `remember`, `forget`, plus Anthropic's hosted
 `web_search` when `ENABLE_WEB_SEARCH=true`.
 
 ### Background jobs

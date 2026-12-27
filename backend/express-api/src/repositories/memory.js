@@ -198,6 +198,10 @@ export class InMemoryConversationRepository extends InMemoryRepository {
     if (await this.findForUser(userId, id)) await this.delete(id);
   }
 
+  async setSummary(id, summary, summarized) {
+    await this.update(id, { summary, summarized });
+  }
+
   async appendMessages(id, messages) {
     const c = this.rows.get(String(id));
     if (!c) return;

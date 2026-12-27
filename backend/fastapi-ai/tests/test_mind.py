@@ -143,7 +143,7 @@ def test_deleting_my_data_forgets_the_mood(client):
 def test_chat_stream_sends_the_reading_first_and_guides_the_agent(client, monkeypatch):
     seen = {}
 
-    async def fake_agent(message, history, user_id, fast=False, guidance=None):
+    async def fake_agent(message, history, user_id, fast=False, guidance=None, **_):
         seen["guidance"] = guidance
         yield {"type": "text", "text": "Let's fix it step by step."}
         yield {"type": "done", "usage": {}, "tools": []}
