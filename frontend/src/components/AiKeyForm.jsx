@@ -7,6 +7,7 @@ import './Workspace.css';
 const PROVIDERS = {
   gateway: { name: 'AI gateway', hint: 'Any service that works like OpenAI: its address ends in /v1.', url: 'https://api.cantrustai.xyz/v1', model: 'anthropic/claude-opus-5.5' },
   anthropic: { name: 'Claude', hint: 'Create a key at', link: 'https://console.anthropic.com/settings/keys' },
+  gemini: { name: 'Gemini', hint: 'Create a free key at', link: 'https://aistudio.google.com/apikey' },
   openai: { name: 'OpenAI', hint: 'Create a key at', link: 'https://platform.openai.com/api-keys' },
 };
 

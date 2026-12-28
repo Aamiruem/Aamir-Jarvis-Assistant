@@ -106,6 +106,7 @@ const PLACES = [
   [/\b(arvixa|store|shopping|marketplace)\b/, { type: 'link', href: site('Arvixa Store') }, 'Opening Arvixa Store, Aamir’s online marketplace.'],
   [/\b(presence|interview coach|focus tracker|distraction)\b/, { type: 'link', href: site('Presence AI') }, 'Opening Presence AI, the interview coach and focus tracker.'],
   [/\b(gratia|real estate|property|properties|flats?|house prices?)\b/, { type: 'link', href: site('Gratia Estates') }, 'Opening Gratia Estates for real estate in Gurgaon.'],
+  [/\bagri ?smart\b|\bsmart farming\b/, { type: 'link', href: site('AgriSmart') }, 'Opening AgriSmart, the smart farming app.'],
   [/\b(crop|farm\w*)\b/, { type: 'link', href: site('Crop Yield Prediction') }, 'Opening the crop yield prediction app.'],
   [/\b(tasks?|to-?dos?|reminders)\b/, { type: 'demo', section: 'tasks' }, 'Opening your tasks in the demo.'],
   [/\b(agent studio|studio|content engine|agents?|ai team|content team)\b/, { type: 'page', page: 'studio' }, 'Opening Agent Studio: talk to me and my team builds it.'],

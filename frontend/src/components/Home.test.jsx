@@ -112,6 +112,15 @@ describe('AI key form', () => {
     expect(field('AI gateway API key').value).toBe('');
   });
 
+  it('connects a Gemini key without asking for an address', async () => {
+    fake.connectAiKey = vi.fn(async () => ({ provider: 'gemini', name: 'Google Gemini' }));
+    await mount(AiKeyForm, {});
+    await click(button('Gemini'));
+    await type(field('Gemini API key'), 'AQ.secret-key-1');
+    await click(button('Test and connect'));
+    expect(fake.connectAiKey).toHaveBeenCalledWith({ provider: 'gemini', key: 'AQ.secret-key-1' });
+  });
+
   it('shows why a key was refused and keeps it so you can fix it', async () => {
     fake.connectAiKey = vi.fn(async () => { throw new Error('Claude says this key is not valid'); });
     await mount(AiKeyForm, {});

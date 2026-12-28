@@ -213,6 +213,18 @@ def test_out_of_credits_beats_a_rejected_backup_key(gateway, monkeypatch):
     assert claude.provider() == "gateway" and claude.key_status() == "no_credits"
 
 
+def test_an_empty_balance_is_not_forgotten_by_a_key_check(gateway, monkeypatch):
+    Gateway.balance = 0
+    with pytest.raises(Exception, match="Insufficient balance"):
+        asyncio.run(claude.complete("hi"))
+    Gateway.status = 400  # the free key check: the key itself is fine
+    asyncio.run(claude._check("gateway", "gw-key"))
+    assert claude._known("gateway") == "no_credits"
+    monkeypatch.setattr(claude, "NO_CREDITS_TTL", 0)  # later: it may have been topped up
+    asyncio.run(claude._check("gateway", "gw-key"))
+    assert claude._known("gateway") == "ok"
+
+
 def test_rejected_gateway_key_is_explained(gateway):
     Gateway.status = 401
     with pytest.raises(Exception) as e:

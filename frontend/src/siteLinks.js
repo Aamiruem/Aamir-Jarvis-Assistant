@@ -42,9 +42,12 @@ const RETAIL_URL = 'https://retail-sales-customer-fdug7zphhdjmvfoonctdkw.streaml
 const MANSIK_URL = 'https://mansik-santulan-scores-1.onrender.com';
 const ARVIXA_URL = 'https://arvixa-store.vercel.app/';
 const PRESENCE_URL = 'https://real-time-conversession-and-distrac.vercel.app/xky-fqlf-bao';
+// AgriSmart opens on its dashboard, which needs no sign-in.
+const AGRISMART_URL = 'https://agrismart-two-iota.vercel.app/dashboard';
 const GRATIA_URL = 'https://gratia-estates.vercel.app/';
 
 export const PROJECTS = [
+  { label: 'AgriSmart', href: AGRISMART_URL, live: true },
   { label: 'Arvixa Store', href: ARVIXA_URL, live: true },
   { label: 'Presence AI', href: PRESENCE_URL, live: true },
   { label: 'Gratia Estates', href: GRATIA_URL, live: true },
@@ -69,6 +72,9 @@ export const SOCIAL = [
   { href: `mailto:${CONTACT_EMAIL}`, label: 'Email', icon: 'mail', brand: '#ea4335' },
 ];
 
+// The links in the compact footer under every tab of the app.
+export const COMPACT_LINKS = [{ href: AGRISMART_URL, label: 'AgriSmart', icon: 'sprout' }, ...SOCIAL.slice(0, 3)];
+
 // GitHub account whose public repositories the website's Projects section loads live.
 export const GITHUB_USER = 'Aamiruem';
 
@@ -80,6 +86,7 @@ export const HIDDEN_HOMEPAGES = ['cuvette-javascript-project.vercel.app', 'pocke
 // whose GitHub "homepage" points at a live site are added to these automatically.
 // icon / hue: how the app's button looks on the website (Live projects strip, footer).
 export const LIVE_APPS = [
+  { label: 'AgriSmart', short: 'Smart farming for India', href: AGRISMART_URL, platform: 'vercel', icon: 'sprout', hue: 140, text: 'Smart farming for India: crop recommendation, yield prediction, soil, weather and irrigation tools.', repo: 'Agricultural-Production-Optimization' },
   { label: 'Arvixa Store', short: 'Online shopping marketplace', href: ARVIXA_URL, platform: 'vercel', icon: 'cart', hue: 25, text: 'Online marketplace for India: mobiles, fashion, groceries and more, with cart and checkout.', repo: 'Shopping-Cart' },
   { label: 'Presence AI', short: 'AI focus tracker & interview coach', href: PRESENCE_URL, platform: 'vercel', icon: 'target', hue: 160, text: 'AI focus tracker and interview coach: live distraction detection, mock interviews and a speech coach.', repo: 'Real-Time-Conversession-and-Distraction-Face' },
   { label: 'Gratia Estates', short: 'Real estate & price prediction', href: GRATIA_URL, platform: 'vercel', icon: 'house', hue: 205, text: 'Real estate in Gurgaon: compare new-launch and ready-to-move projects, with price prediction.', repo: 'Gratia-Estates-Website' },

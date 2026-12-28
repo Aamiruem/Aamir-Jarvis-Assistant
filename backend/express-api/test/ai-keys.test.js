@@ -57,6 +57,23 @@ test('rejected, malformed or unsafe input changes nothing and never repeats the 
   assert.equal(readFileSync(file, 'utf8'), 'A=1\n');
 });
 
+test('a Gemini key is checked with Google and saved; a refused one is not', async () => {
+  const file = path.join(tmp(), '.env');
+  writeFileSync(file, 'PORT=4000\n');
+  const google = { file, provider: 'gemini', key: 'AQ.secret-key-1' };
+  await assert.rejects(connectKey({ ...google, key: 'sk-wrong-kind-1' }), /AIza/);
+  for (const message of ['Invalid Auth key.', 'Please pass a valid API key.']) {
+    await assert.rejects(connectKey({ ...google, fetchFn: answer(400, [{ error: { message } }]) }), /rejected this key/);
+  }
+  assert.equal(readFileSync(file, 'utf8'), 'PORT=4000\n');
+  const saved = await connectKey({ ...google, fetchFn: answer(200, { data: [{ id: 'gemini' }] }) });
+  assert.equal(saved.name, 'Google Gemini');
+  assert.match(readFileSync(file, 'utf8'), /^GEMINI_API_KEY=AQ\.secret-key-1$/m);
+  const call = answer.calls.at(-1);
+  assert.equal(new URL(call.url).hostname, 'generativelanguage.googleapis.com');
+  assert.ok(!call.url.includes('secret'));
+});
+
 test('a virtual environment copied from another computer is skipped', () => {
   const dir = tmp();
   const exe = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';

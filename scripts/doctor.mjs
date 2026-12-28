@@ -62,7 +62,7 @@ else {
   ok('.env file found');
   const aiUrl = env.AI_SERVICE_URL || 'http://localhost:8001';
   if (/:8000\b/.test(aiUrl)) bad(`AI_SERVICE_URL is ${aiUrl}, but port 8000 belongs to another app on this PC`, 'Set AI_SERVICE_URL=http://localhost:8001 in .env');
-  if (!env.ANTHROPIC_API_KEY) bad('ANTHROPIC_API_KEY is not set', 'npm run set-key');
+  if (!['ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY'].some((k) => env[k])) bad('No AI key is set (Claude, gateway, Gemini or OpenAI)', 'npm run set-key');
 }
 
 console.log('\nServices');
@@ -93,7 +93,8 @@ if (key) {
   } catch {
     warn("Couldn't reach api.anthropic.com (internet connection?)");
   }
-} else bad('No API key, so only quick commands work', 'npm run set-key');
+} else if (['AI_GATEWAY_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY'].some((k) => env?.[k])) ok('No Claude key; another AI answers instead (see Settings → AI connection)');
+else bad('No API key, so only quick commands work', 'npm run set-key');
 
 console.log('\nThis PC');
 try {

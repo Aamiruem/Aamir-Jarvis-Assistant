@@ -2,7 +2,7 @@ import { ArrowUp, Code, ExternalLink, Mail } from "lucide-react";
 import Link from "next/link";
 
 import { AzarvisMark } from "@/components/azarvis-logo";
-import { APP_URL, CONTACT_EMAIL, PROJECTS, SITE } from "@/lib/site";
+import { AGRISMART_URL, APP_URL, CONTACT_EMAIL, PROJECTS, SITE } from "@/lib/site";
 
 type FooterLink = { href: string; label: string; external?: boolean; live?: boolean };
 
@@ -110,7 +110,8 @@ export function SiteFooter({ variant = "full" }: { variant?: "full" | "compact" 
           </p>
           <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <a href={APP_URL} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Voice web app</a>
-            <a href={SITE.authorUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Projects</a>
+            <a href={SITE.authorUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Portfolio</a>
+            <a href={AGRISMART_URL} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">AgriSmart</a>
             <a href="https://github.com/Aamiruem" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">GitHub</a>
             <a href="https://www.linkedin.com/in/aamir-hussain-azad-62623924b" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">LinkedIn</a>
           </nav>

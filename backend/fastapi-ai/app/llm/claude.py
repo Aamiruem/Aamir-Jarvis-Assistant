@@ -1,7 +1,7 @@
 """Shared Claude client and request defaults (Anthropic Python SDK).
 
 Credentials: ANTHROPIC_API_KEY from .env, or an `ant auth login` profile. When there is no working
-Claude key and AI_GATEWAY_API_KEY or OPENAI_API_KEY is set, get_client() hands back a stand-in with
+Claude key and AI_GATEWAY_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY is set, get_client() hands back a stand-in with
 the same messages interface (app/llm/openai_shim.py), so every feature keeps working.
 """
 import asyncio
@@ -31,6 +31,7 @@ _KEYS = {
     "ANTHROPIC_API_KEY": "anthropic_api_key", "OPENAI_API_KEY": "openai_api_key",
     "AI_GATEWAY_API_KEY": "ai_gateway_api_key", "AI_GATEWAY_BASE_URL": "ai_gateway_base_url", "AI_GATEWAY_MODEL": "ai_gateway_model",
     "AI_GATEWAY_BUDGET_MODEL": "ai_gateway_budget_model",
+    "GEMINI_API_KEY": "gemini_api_key", "GEMINI_MODEL": "gemini_model", "GEMINI_BACKUP_MODELS": "gemini_backup_models",
 }
 
 
@@ -66,24 +67,35 @@ def _gateway_key() -> str:
     return (settings.ai_gateway_api_key or "").strip()
 
 
+def _gemini_key() -> str:
+    _refresh_keys()
+    return (settings.gemini_api_key or "").strip()
+
+
 def key_of(which: str) -> str | None:
-    return {"anthropic": _current_key, "gateway": _gateway_key, "openai": _openai_key}[which]() or None
+    return {"anthropic": _current_key, "gateway": _gateway_key, "gemini": _gemini_key, "openai": _openai_key}[which]() or None
 
 
 def model_of(which: str) -> str:
-    from app.llm.openai_shim import gateway_model
-    return {"anthropic": settings.claude_model, "gateway": gateway_model(), "openai": settings.openai_model}[which]
+    from app.llm.openai_shim import gateway_model, gemini_model
+    return {"anthropic": settings.claude_model, "gateway": gateway_model(), "gemini": gemini_model(), "openai": settings.openai_model}[which]
+
+
+def service_of(which: str) -> dict:
+    """The address and model of a service that isn't OpenAI itself but answers like it; {} for the others."""
+    url = {"gateway": settings.ai_gateway_base_url, "gemini": settings.gemini_base_url}.get(which)
+    return {"base_url": url, "model": model_of(which)} if url else {}
 
 
 def name_of(which: str) -> str:
-    return {"anthropic": "Claude", "gateway": settings.ai_gateway_name, "openai": "OpenAI"}[which]
+    return {"anthropic": "Claude", "gateway": settings.ai_gateway_name, "gemini": "Gemini", "openai": "OpenAI"}[which]
 
 
 # --- Which AI answers ---------------------------------------------------------------------
-# AI_PROVIDER=auto (default): the first of Claude, the AI gateway and OpenAI whose key is set and
-# isn't known to be rejected or out of credits. Naming one ("anthropic", "gateway", "openai")
+# AI_PROVIDER=auto (default): the first of Claude, the AI gateway, Gemini and OpenAI whose key is set and
+# isn't known to be rejected or out of credits. Naming one ("anthropic", "gateway", "gemini", "openai")
 # prefers it always.
-PROVIDERS = ("anthropic", "gateway", "openai")
+PROVIDERS = ("anthropic", "gateway", "gemini", "openai")
 CLAUDE_UNUSABLE = {"no_key", "invalid_key", "no_credits"}
 
 
@@ -97,7 +109,7 @@ def _known(which: str) -> str:
 
 
 def provider() -> str:
-    """"anthropic" | "gateway" | "openai": who answers requests right now."""
+    """"anthropic" | "gateway" | "gemini" | "openai": who answers requests right now."""
     have = configured()
     for wanted in (_chosen.get(), (settings.ai_provider or "auto").lower()):
         if wanted in have:
@@ -139,16 +151,14 @@ def make_client(which: str, key: str | None):
     if which == "anthropic":
         return anthropic.AsyncAnthropic(**({"api_key": key} if key else {}))
     from app.llm.openai_shim import AsyncOpenAIAsClaude
-    if which == "gateway":
-        return AsyncOpenAIAsClaude(key, base_url=settings.ai_gateway_base_url, model=model_of("gateway"))
-    return AsyncOpenAIAsClaude(key)
+    return AsyncOpenAIAsClaude(key, **service_of(which))
 
 
 def get_client():
     """The client for the provider in use. All answer client.beta.messages.create / .stream."""
     which = provider()
     key = key_of(which)
-    ident = (which, key, settings.ai_gateway_base_url, model_of("gateway")) if which == "gateway" else (which, key)
+    ident = (which, key, *service_of(which).values())
     if ident not in _clients:
         for old in [k for k in _clients if k[0] == which]:
             del _clients[old]
@@ -167,6 +177,7 @@ async def ready_client():
 
 # --- Is the key usable? (reported by /health, so the UI can say so before anyone chats) ------
 KEY_CHECK_TTL = 300  # seconds a result is trusted (a failed check is retried sooner)
+NO_CREDITS_TTL = 600  # seconds "out of credits" outlasts a key check, which can't see an empty balance
 _status: dict[tuple, dict] = {}  # (provider, key) -> {"status", "at"}
 _checks: dict[str, asyncio.Task] = {}
 
@@ -174,9 +185,12 @@ _checks: dict[str, asyncio.Task] = {}
 def note_api_error(e: Exception, which: str | None = None) -> None:
     """Called when a real request fails, so /health shows the problem without another API call."""
     status = _status_for(e)
+    which = which or provider()
+    if which == "gemini" and getattr(e, "status_code", None) == 429:
+        return  # a free limit that opens again by itself, not an empty account
     if status:
-        which = which or provider()
-        _status[(which, key_of(which))] = {"status": status, "at": time.monotonic()}
+        now = time.monotonic()
+        _status[(which, key_of(which))] = {"status": status, "at": now, **({"empty_at": now} if status == "no_credits" else {})}
 
 
 def _status_for(e: Exception) -> str | None:
@@ -187,6 +201,8 @@ def _status_for(e: Exception) -> str | None:
     if isinstance(e, anthropic.AuthenticationError) or (openai and isinstance(e, openai.AuthenticationError)):
         return "invalid_key"
     text = str(e).lower()
+    if any(t in text for t in ("api key not valid", "pass a valid api key", "invalid auth key")):  # how Google says it, with HTTP 400
+        return "invalid_key"
     if any(t in text for t in ("credit balance", "no credits", "insufficient_quota", "exceeded your current quota", "billing", "insufficient balance", "insufficient_balance", "insufficient funds")):
         return "no_credits"
     if isinstance(e, anthropic.APIConnectionError) or (openai and isinstance(e, openai.APIConnectionError)):
@@ -204,6 +220,10 @@ async def _check(which: str, key: str) -> None:
         status = "ok"
     except Exception as e:  # noqa: BLE001 - any failure is reported, never raised
         status = _status_for(e) or "unknown"
+    empty_at = _status.get((which, key), {}).get("empty_at")
+    if status == "ok" and empty_at is not None and time.monotonic() - empty_at < NO_CREDITS_TTL:
+        _status[(which, key)] = {"status": "no_credits", "at": time.monotonic(), "empty_at": empty_at}
+        return
     _status[(which, key)] = {"status": status, "at": time.monotonic()}
 
 
@@ -257,6 +277,10 @@ def openai_key_status() -> str:
 
 def gateway_key_status() -> str:
     return status_of("gateway")
+
+
+def gemini_key_status() -> str:
+    return status_of("gemini")
 
 
 def available_models() -> list[dict]:
@@ -347,8 +371,10 @@ def friendly_error(e: Exception, which: str | None = None) -> str:
                 "Create a new key at console.anthropic.com/settings/keys, then run \"npm run set-key\" in the "
                 "project folder and paste it. It works right away, no restart needed.")
     if status == "invalid_key":
-        command = "npm run set-key -- --gateway" if which == "gateway" else "npm run set-key"
+        command = {"gateway": "npm run set-key -- --gateway", "gemini": "npm run set-key -- --gemini"}.get(which, "npm run set-key")
         return f"{name} rejected its API key. Run \"{command}\" in the project folder and paste a new one. It works right away, no restart needed."
+    if which == "gemini" and code == 429:
+        return ("Google's limit for this Gemini key is used up for now. Wait a minute and try again; a daily limit opens again the next day.")
     if status == "no_credits":
         return ("Your Anthropic account is out of credits. Add credits at console.anthropic.com, then try again." if which == "anthropic"
                 else f"Your {name} account is out of credits. Add credits there, then try again.")

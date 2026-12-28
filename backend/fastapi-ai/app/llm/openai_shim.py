@@ -2,7 +2,9 @@
 of Azarvis makes, answered by OpenAI's Chat Completions API.
 
 Used when there is no working Claude key but OPENAI_API_KEY is set (or AI_PROVIDER=openai), and for
-the AI gateway (AI_GATEWAY_*: any service with the same API shape at another base URL), so chat, the agent's tools, voice, notes, vision, planning and summaries all keep working.
+the AI gateway (AI_GATEWAY_*: any service with the same API shape at another base URL) and Google Gemini
+(GEMINI_*: Google's own address with that API shape), so chat, the agent's tools, voice, notes, vision,
+planning and summaries all keep working.
 
 What carries over: system prompts, text, images (base64), your own tools (tool_use / tool_result),
 streaming text, JSON-schema output (output_config.format) and token usage. What doesn't:
@@ -10,6 +12,7 @@ Anthropic's server tools (web_search, web_fetch) are left out, and thinking bloc
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from types import SimpleNamespace as NS
@@ -59,8 +62,21 @@ def _tool_result_text(content) -> str:
     return json.dumps(content, default=str)
 
 
-def to_openai_messages(system, messages: list) -> list[dict]:
-    """Anthropic-style system + messages → Chat Completions messages."""
+# Gemini signs its tool calls and refuses a conversation that brings one back without its signature. For
+# a call another model made there is none; this is the value Google documents for that case.
+UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def _sign(calls: list[dict], blocks: list, model: str) -> None:
+    """Gives Gemini's tool calls their signatures back. In a group of calls only the first must have one."""
+    for i, (call, b) in enumerate(zip(calls, blocks)):
+        own = _get(b, "extra_content") if _get(b, "signed_by") == model else None
+        if own or i == 0:
+            call["extra_content"] = own or UNSIGNED
+
+
+def to_openai_messages(system, messages: list, gemini: str | None = None) -> list[dict]:
+    """Anthropic-style system + messages → Chat Completions messages. gemini: the Gemini model they are for."""
     out: list[dict] = []
     sys_text = _text_of_blocks(system) if system else ""
     if sys_text:
@@ -72,10 +88,13 @@ def to_openai_messages(system, messages: list) -> list[dict]:
                 out.append({"role": "assistant", "content": content})
                 continue
             text = _text_of_blocks(content)
+            uses = [b for b in content if _get(b, "type") == "tool_use"]
             calls = [
                 {"id": _get(b, "id"), "type": "function", "function": {"name": _get(b, "name"), "arguments": json.dumps(_get(b, "input") or {})}}
-                for b in content if _get(b, "type") == "tool_use"
+                for b in uses
             ]
+            if gemini:
+                _sign(calls, uses, gemini)
             msg: dict = {"role": "assistant", "content": text or None}
             if calls:
                 msg["tool_calls"] = calls
@@ -106,14 +125,18 @@ def to_openai_tools(tools: list | None) -> list[dict] | None:
     return fns or None
 
 
-def request_kwargs(params: dict, model: str | None = None, compatible: bool = False) -> dict:
+def request_kwargs(params: dict, model: str | None = None, compatible: bool = False, gemini: bool = False) -> dict:
     """Anthropic request params → Chat Completions arguments.
-    compatible: another service with OpenAI's API shape; those know the older "max_tokens" name."""
+    compatible: another service with OpenAI's API shape; those know the older "max_tokens" name.
+    gemini: that service is Google Gemini."""
     model = model or settings.openai_model
+    limit = min(int(params.get("max_tokens") or 4000), settings.openai_max_tokens)
+    if gemini:  # its thinking counts too, so a small limit would leave no room for the answer
+        limit = max(limit, 4000)
     kwargs: dict = {
         "model": model,
-        "messages": to_openai_messages(params.get("system"), params.get("messages", [])),
-        "max_tokens" if compatible else "max_completion_tokens": min(int(params.get("max_tokens") or 4000), settings.openai_max_tokens),
+        "messages": to_openai_messages(params.get("system"), params.get("messages", []), model if gemini else None),
+        "max_tokens" if compatible else "max_completion_tokens": limit,
     }
     tools = to_openai_tools(params.get("tools"))
     if tools:
@@ -126,7 +149,7 @@ def request_kwargs(params: dict, model: str | None = None, compatible: bool = Fa
     elif fmt and fmt.get("type") == "json_schema":
         kwargs["response_format"] = {"type": "json_schema", "json_schema": {"name": "result", "schema": fmt["schema"]}}
     effort = EFFORT.get(config.get("effort", ""))
-    if effort and model.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4")):  # reasoning models only
+    if effort and (gemini or model.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))):  # reasoning models only
         kwargs["reasoning_effort"] = effort
     return kwargs
 
@@ -153,25 +176,82 @@ def _cheaper(e: Exception, kwargs: dict) -> dict | None:
     return {**kwargs, "model": cheap}
 
 
+# A Gemini model that is busy, over its free limit or retired rests while the next one answers.
+REST_FOR = {404: 3600, 429: 300}  # seconds; anything else (busy, an outage): a minute
+BUSY = {404, 429, 500, 502, 503, 504}
+# A busy model may also just not answer. Seconds it gets to begin (streamed) or finish (not streamed)
+# while another one could answer instead.
+PATIENCE, PATIENCE_WHOLE = 15, 60
+_resting: dict[str, float] = {}
+
+
+def gemini_models() -> list[str]:
+    names = [settings.gemini_model, *settings.gemini_backup_models.split(",")]
+    return list(dict.fromkeys(n.strip() for n in names if n.strip()))
+
+
+def gemini_model() -> str:
+    """The Gemini model to ask now: the first that isn't resting; with all of them resting, the one
+    that is ready soonest."""
+    now, models = time.monotonic(), gemini_models()
+    return next((m for m in models if _resting.get(m, 0) <= now), None) or min(models, key=lambda m: _resting[m])
+
+
+def is_gemini(base_url) -> bool:
+    return bool(base_url) and str(base_url).rstrip("/") == settings.gemini_base_url.rstrip("/")
+
+
+def _another_gemini(tried: set[str]) -> str | None:
+    now = time.monotonic()
+    return next((m for m in gemini_models() if m not in tried and _resting.get(m, 0) <= now), None)
+
+
+def _next_gemini(e: Exception, kwargs: dict, tried: set[str]) -> dict | None:
+    code = getattr(e, "status_code", None)
+    if code not in BUSY and not isinstance(e, TimeoutError):
+        return None
+    _resting[kwargs["model"]] = time.monotonic() + REST_FOR.get(code, 60)
+    model = _another_gemini(tried)
+    if model is None:
+        return None
+    # Another model's signatures mean nothing to this one.
+    messages = [{**m, "tool_calls": [{**c, "extra_content": UNSIGNED} if "extra_content" in c else c for c in m["tool_calls"]]}
+                if m.get("tool_calls") else m for m in kwargs["messages"]]
+    return {**kwargs, "model": model, "messages": messages}
+
+
+def _instead(client, e: Exception, kwargs: dict, tried: set[str]) -> dict | None:
+    """The same request for another model of this service, or None when there is nothing left to try."""
+    tried.add(kwargs["model"])
+    return _next_gemini(e, kwargs, tried) if is_gemini(getattr(client, "base_url", None)) else _cheaper(e, kwargs)
+
+
 async def _create(client: openai.AsyncOpenAI, kwargs: dict, **extra):
     """(the answer, the model that gave it)"""
-    try:
-        return await client.chat.completions.create(**kwargs, **extra), kwargs["model"]
-    except openai.APIStatusError as e:
-        cheaper = _cheaper(e, kwargs)
-        if cheaper is None:
-            raise
-        return await client.chat.completions.create(**cheaper, **extra), cheaper["model"]
+    tried: set[str] = set()
+    while True:
+        limit = None
+        if is_gemini(getattr(client, "base_url", None)) and _another_gemini({*tried, kwargs["model"]}):
+            limit = PATIENCE if extra.get("stream") else PATIENCE_WHOLE
+        try:
+            return await asyncio.wait_for(client.chat.completions.create(**kwargs, **extra), limit), kwargs["model"]
+        except (openai.APIStatusError, TimeoutError) as e:
+            following = _instead(client, e, kwargs, tried)
+            if following is None:
+                raise
+            kwargs = following
 
 
 def _create_sync(client: openai.OpenAI, kwargs: dict, **extra):
-    try:
-        return client.chat.completions.create(**kwargs, **extra)
-    except openai.APIStatusError as e:
-        cheaper = _cheaper(e, kwargs)
-        if cheaper is None:
-            raise
-        return client.chat.completions.create(**cheaper, **extra)
+    tried: set[str] = set()
+    while True:
+        try:
+            return client.chat.completions.create(**kwargs, **extra), kwargs["model"]
+        except openai.APIStatusError as e:
+            following = _instead(client, e, kwargs, tried)
+            if following is None:
+                raise
+            kwargs = following
 
 
 def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: str | None = None, model: str | None = None) -> NS:
@@ -183,7 +263,10 @@ def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: s
             args = json.loads(c["arguments"] or "{}")
         except ValueError:
             args = {}
-        content.append(NS(type="tool_use", id=c["id"], name=c["name"], input=args))
+        block = NS(type="tool_use", id=c["id"], name=c["name"], input=args)
+        if c.get("extra_content"):
+            block.extra_content, block.signed_by = c["extra_content"], model
+        content.append(block)
     stop = "refusal" if refusal else STOP.get(finish or "stop", "end_turn")
     if calls and stop == "end_turn":
         stop = "tool_use"
@@ -199,7 +282,8 @@ def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: s
 def from_completion(resp, model: str | None = None) -> NS:
     choice = resp.choices[0]
     msg = choice.message
-    calls = [{"id": t.id, "name": t.function.name, "arguments": t.function.arguments} for t in (msg.tool_calls or [])]
+    calls = [{"id": t.id, "name": t.function.name, "arguments": t.function.arguments, "extra_content": getattr(t, "extra_content", None)}
+             for t in (msg.tool_calls or [])]
     return _message(msg.content or "", calls, choice.finish_reason, resp.usage, getattr(msg, "refusal", None), model)
 
 
@@ -209,7 +293,8 @@ class _Collector:
     def __init__(self, model: str | None = None):
         self.model = model
         self.text: list[str] = []
-        self.calls: dict[int, dict] = {}
+        self.calls: list[dict] = []
+        self._slot: dict[int, dict] = {}  # the call each stream index is writing to
         self.finish = None
         self.usage = None
         self.refusal = None
@@ -226,26 +311,32 @@ class _Collector:
         if getattr(delta, "refusal", None):
             self.refusal = (self.refusal or "") + delta.refusal
         for t in delta.tool_calls or []:
-            call = self.calls.setdefault(t.index, {"id": "", "name": "", "arguments": ""})
+            call = self._slot.get(t.index)
+            # Gemini gives several calls the same index; a new id then means a new call.
+            if call is None or (t.id and call["id"] and t.id != call["id"]):
+                call = self._slot[t.index] = {"id": "", "name": "", "arguments": ""}
+                self.calls.append(call)
             if t.id:
                 call["id"] = t.id
             if t.function and t.function.name:
                 call["name"] += t.function.name
             if t.function and t.function.arguments:
                 call["arguments"] += t.function.arguments
+            if getattr(t, "extra_content", None):
+                call["extra_content"] = t.extra_content
         piece = delta.content or ""
         if piece:
             self.text.append(piece)
         return piece
 
     def final(self) -> NS:
-        return _message("".join(self.text), [self.calls[i] for i in sorted(self.calls)], self.finish, self.usage, self.refusal, self.model)
+        return _message("".join(self.text), self.calls, self.finish, self.usage, self.refusal, self.model)
 
 
 class _AsyncStream:
     def __init__(self, client: openai.AsyncOpenAI, params: dict, model: str | None = None, compatible: bool = False):
         self._client, self._col = client, _Collector(model)
-        self._kwargs = request_kwargs(params, model, compatible)
+        self._kwargs = request_kwargs(params, model, compatible, is_gemini(getattr(client, "base_url", None)))
 
     async def __aenter__(self):
         self._stream, self.used_model = await _create(self._client, self._kwargs, stream=True, stream_options={"include_usage": True})
@@ -279,7 +370,7 @@ class _AsyncMessages:
         self._client, self._model, self._compatible = client, model, compatible
 
     async def create(self, **params) -> NS:
-        kwargs = request_kwargs(params, self._model, self._compatible)
+        kwargs = request_kwargs(params, self._model, self._compatible, is_gemini(getattr(self._client, "base_url", None)))
         answer, model = await _create(self._client, kwargs)
         return from_completion(answer, model)
 
@@ -292,8 +383,10 @@ class AsyncOpenAIAsClaude:
 
     def __init__(self, api_key: str, timeout: float | None = None, max_retries: int = 2,
                  base_url: str | None = None, model: str | None = None):
-        """base_url + model: another service with OpenAI's API shape (the AI gateway); None = OpenAI itself."""
-        self.provider = "gateway" if base_url else "openai"
+        """base_url + model: another service with OpenAI's API shape (the AI gateway, Gemini); None = OpenAI itself."""
+        self.provider = "gemini" if is_gemini(base_url) else "gateway" if base_url else "openai"
+        if self.provider == "gemini":  # the next model answers sooner than waiting to ask a busy one again
+            max_retries = 0
         self._base_url, self._model = base_url, model
         extra = {"base_url": base_url} if base_url else {}
         self._client = openai.AsyncOpenAI(api_key=api_key, timeout=timeout or 600, max_retries=max_retries, **extra)
@@ -324,11 +417,13 @@ class AsyncOpenAIAsClaude:
 def stream_text_sync(api_key: str, system: str, user_text: str, max_tokens: int, on_text,
                      base_url: str | None = None, model: str | None = None) -> NS:
     """Blocking, streamed one-shot request (for background threads): calls on_text(piece), returns the final message."""
-    client = openai.OpenAI(api_key=api_key, **({"base_url": base_url} if base_url else {}))
+    gemini = is_gemini(base_url)
+    client = openai.OpenAI(api_key=api_key, **({"base_url": base_url} if base_url else {}), **({"max_retries": 0} if gemini else {}))
     params = {"system": system, "messages": [{"role": "user", "content": user_text}], "max_tokens": max_tokens,
               "output_config": {"effort": settings.claude_effort}}
-    col = _Collector(model)
-    for chunk in _create_sync(client, request_kwargs(params, model, bool(base_url)), stream=True, stream_options={"include_usage": True}):
+    stream, used = _create_sync(client, request_kwargs(params, model, bool(base_url), gemini), stream=True, stream_options={"include_usage": True})
+    col = _Collector(used)
+    for chunk in stream:
         piece = col.add(chunk)
         if piece:
             on_text(piece)

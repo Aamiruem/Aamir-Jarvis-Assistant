@@ -55,6 +55,8 @@ export const SITE = {
 
 /** The voice web app (a separate deployment from this dashboard). */
 export const APP_URL = "https://azarvis-app.vercel.app/";
+/** Aamir's smart farming app; its dashboard needs no sign-in. */
+export const AGRISMART_URL = "https://agrismart-two-iota.vercel.app/dashboard";
 export const CONTACT_EMAIL = "aamirhussainazad786@gmail.com";
 
 /**
@@ -62,6 +64,7 @@ export const CONTACT_EMAIL = "aamirhussainazad786@gmail.com";
  * The web app's footer has the same list in frontend/src/siteLinks.js.
  */
 export const PROJECTS = [
+  { label: "AgriSmart", href: AGRISMART_URL, live: true },
   { label: "Crop Yield Prediction", href: "https://indian-crop-optimization-appuction-kqfhgqkn6wfg6qeb44efik.streamlit.app/", live: true },
   { label: "Retail Sales Analytics", href: "https://retail-sales-customer-fdug7zphhdjmvfoonctdkw.streamlit.app/", live: true },
   { label: "Mansik Santulan", href: "https://mansik-santulan-scores-1.onrender.com", live: true },

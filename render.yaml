@@ -27,6 +27,9 @@ services:
       # Optional: an OpenAI-compatible AI gateway (its address and model have defaults in app/config.py).
       - key: AI_GATEWAY_API_KEY
         sync: false
+      # Optional: Google Gemini (aistudio.google.com/apikey).
+      - key: GEMINI_API_KEY
+        sync: false
       - key: AI_PROVIDER
         value: auto
       # A server is not your PC: no opening apps, volume or locking the screen.

@@ -1,5 +1,5 @@
 import { Icon } from '../icons.jsx';
-import { CONTACT_EMAIL, DASHBOARD_URL, GITHUB_USER, LIVE_APPS, PORTFOLIO_URL, PRODUCT_LINKS, REPO_URL, RESOURCES, SOCIAL } from '../siteLinks.js';
+import { COMPACT_LINKS, CONTACT_EMAIL, DASHBOARD_URL, GITHUB_USER, LIVE_APPS, PORTFOLIO_URL, PRODUCT_LINKS, REPO_URL, RESOURCES, SOCIAL } from '../siteLinks.js';
 
 // Site footer. Full on the public website and the Home tab: who made Azarvis and how to reach
 // him, the product, Aamir's live projects, resources, and a bottom bar. Compact (one line)
@@ -56,9 +56,9 @@ export default function SiteFooter({ compact = false, onOpenTab, cta = false, on
       <footer className="site-foot site-foot--compact">
         <span>© 2026 Azarvis · Created by <a href={PORTFOLIO_URL} {...outside(PORTFOLIO_URL)}>Aamir Hussain Azad</a></span>
         <nav aria-label="Footer">
-          {SOCIAL.slice(0, 3).map((s) => (
+          {COMPACT_LINKS.map((s) => (
             <a key={s.label} href={s.href} {...outside(s.href)}>
-              <Icon name={s.icon} size="1em" /> {s.label === 'Portfolio' ? 'Projects' : s.label}
+              <Icon name={s.icon} size="1em" /> {s.label}
             </a>
           ))}
         </nav>

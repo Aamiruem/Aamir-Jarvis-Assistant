@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends
 
 from app.config import settings
 from app.db import sql
-from app.llm.claude import claude_key_status, gateway_key_status, key_status, model_of, openai_key_status, provider
+from app.llm.claude import claude_key_status, gateway_key_status, gemini_key_status, key_status, model_of, openai_key_status, provider
 from app.rag.store import get_store
 from app.security import Caller, get_caller
 from app.timeutil import now_local
@@ -101,6 +101,7 @@ async def _providers() -> list[dict]:
         return _providers_cache[1]
     claude = claude_key_status()
     gateway = gateway_key_status()
+    gemini = gemini_key_status()
     claude_detail = {
         "ok": "Connected · powers Azarvis" if provider() == "anthropic" else "Connected", "no_key": "No API key", "invalid_key": "Key rejected",
         "no_credits": "Out of credits", "unreachable": "Can't reach the API", "unknown": "Checking…",
@@ -122,7 +123,9 @@ async def _providers() -> list[dict]:
         {"id": "gateway", "name": settings.ai_gateway_name, "kind": "llm",
          "state": "connected" if gateway == "ok" else ("not_linked" if gateway == "no_key" else "problem" if gateway != "unknown" else "checking"),
          "detail": (f"answering now ({model_of("gateway")})") if provider() == "gateway" else ("standby: answers if Claude is unavailable" if gateway == "ok" else "add AI_GATEWAY_API_KEY to use it")},
-        {"id": "gemini", "name": "Gemini", "kind": "llm", **key(settings.gemini_api_key, "not used by Azarvis yet")},
+        {"id": "gemini", "name": "Gemini", "kind": "llm",
+         "state": "connected" if gemini == "ok" else ("not_linked" if gemini == "no_key" else "problem" if gemini != "unknown" else "checking"),
+         "detail": (f"answering now ({model_of("gemini")})") if provider() == "gemini" else ("standby: answers if the AI before it is unavailable" if gemini == "ok" else "add GEMINI_API_KEY to use it" if gemini == "no_key" else "Checking…" if gemini == "unknown" else "Key rejected or not reachable")},
         {"id": "openrouter", "name": "OpenRouter", "kind": "llm", **key(settings.openrouter_api_key, "not used by Azarvis yet")},
         {"id": "ollama", "name": "Ollama", "kind": "llm", **(await _ollama())},
         {"id": "claude_code", "name": "Claude Code", "kind": "tool", **installed(bool(shutil.which("claude")), "CLI")},

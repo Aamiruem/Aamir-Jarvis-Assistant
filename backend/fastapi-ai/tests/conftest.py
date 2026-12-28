@@ -11,7 +11,7 @@ os.environ["DATABASE_URL"] = ""
 os.environ["S3_BUCKET"] = ""
 os.environ["INTERNAL_API_KEY"] = "test-key"
 # Never the real AI keys from .env: a test must not send anything or spend credits.
-for _key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "GROQ_API_KEY"):
+for _key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"):
     os.environ[_key] = ""
 os.environ["PC_WATCH_INTERVAL_SECONDS"] = "86400"  # the real PC watcher must not alert during tests
 

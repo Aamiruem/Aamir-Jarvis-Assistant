@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     # OpenAI: answers instead of Claude when the Claude key is missing, rejected or out of credits
     # (AI_PROVIDER=auto), or always (AI_PROVIDER=openai). See app/llm/openai_shim.py.
     openai_api_key: str = ""
-    ai_provider: str = "auto"              # auto | anthropic | gateway | openai
+    ai_provider: str = "auto"              # auto | anthropic | gateway | gemini | openai
     openai_model: str = "gpt-5.5"
     openai_max_tokens: int = 16000
     # AI gateway: any OpenAI-compatible service (base URL + key + model name). Used only when
@@ -69,7 +69,12 @@ class Settings(BaseSettings):
     ai_gateway_model: str = "anthropic/claude-opus-5.5"
     ai_gateway_budget_model: str = "anthropic/claude-haiku-5.5"  # answers when the balance can't cover the model above; empty = never
     ai_gateway_name: str = "AI gateway"    # how it is shown in the app
+    # Google Gemini, through Google's own OpenAI-compatible address. A model that is busy, over its free
+    # limit or retired rests for a few minutes while the next one in the list answers.
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"  # the fastest; the bigger ones are often busy
+    gemini_backup_models: str = "gemini-3.1-flash-lite, gemini-3.8-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     # Optional threat intelligence for Cyber Ops investigations (free tier at virustotal.com). Empty = not used.
     virustotal_api_key: str = ""
     # Bookings (app/booking). Each provider stays "not connected" until its key is set; nothing is simulated.
