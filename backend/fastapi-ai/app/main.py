@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db.sql import init_db
-from app.llm.claude import key_status, provider
+from app.llm.claude import finish_checks, key_status, provider
 from app.system_control import current_os
 from app.nlp.intent import get_classifier
 from app.rag.store import get_store
@@ -107,6 +107,9 @@ app.include_router(projects.router, dependencies=protected)
 
 @app.get("/health")
 async def health():
+    if os.environ.get("VERCEL"):
+        key_status()  # starts a check when the last one is old
+        await finish_checks()
     return {
         "status": "ok",
         "model": settings.claude_model,

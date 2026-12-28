@@ -222,6 +222,7 @@ async def run_agent(
                         said = said or bool(event.text)
                         yield {"type": "text", "text": event.text}
                 response = await stream.get_final_message()
+            llm.note_ok(active)
             json_retries = 0
         except ValueError:
             # Tool-input JSON that could not be parsed at all: re-issue the turn (bounded).

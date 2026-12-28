@@ -220,3 +220,26 @@ def test_rejected_gateway_key_is_explained(gateway):
     message = claude.friendly_error(e.value)
     assert "AI gateway rejected its API key" in message and "--gateway" in message
     assert claude._status[("gateway", "gw-key")]["status"] == "invalid_key"
+
+
+def test_hosted_health_waits_for_the_key_check(monkeypatch):
+    """On Vercel the service is paused after each answer: the check must finish inside the request."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    async def slow_check(which, key):
+        await asyncio.sleep(0.3)
+        claude._status[(which, key)] = {"status": "ok", "at": claude.time.monotonic()}
+    monkeypatch.setattr(claude.settings, "ai_gateway_api_key", "gw-hosted")
+    monkeypatch.setattr(claude, "_check", slow_check)
+    monkeypatch.setattr(claude, "_checks", {})
+    monkeypatch.setenv("VERCEL", "1")
+    assert TestClient(app).get("/health").json()["claude"] == "ok"
+
+
+def test_a_real_answer_clears_an_old_failure(monkeypatch):
+    monkeypatch.setattr(claude.settings, "ai_gateway_api_key", "gw-again")
+    claude._status[("gateway", "gw-again")] = {"status": "unreachable", "at": claude.time.monotonic()}
+    claude.note_ok("gateway")
+    assert claude.status_of("gateway") == "ok"

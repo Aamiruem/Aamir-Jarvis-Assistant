@@ -1,4 +1,4 @@
-"""Emergency safe mode: one switch that stops Jarvis from acting.
+"""Emergency safe mode: one switch that stops Azarvis from acting.
 
 While on: every running scan and agent task is stopped when it is switched on; agents and chat can't
 use tools that act (PC control, opening apps/files/sites, email drafts, clipboard writes, memory
@@ -48,4 +48,4 @@ def set_on(on: bool, by: str) -> dict:
         return dict(_state)
 
 
-BLOCK_MESSAGE = "Emergency safe mode is on: Jarvis can't take actions until you switch it off in Cyber Ops. Read-only checks still work."
+BLOCK_MESSAGE = "Emergency safe mode is on: Azarvis can't take actions until you switch it off in Cyber Ops. Read-only checks still work."

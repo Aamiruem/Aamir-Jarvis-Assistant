@@ -158,7 +158,7 @@ DIAGNOSTICS = ("laptop", "devices", "network", "ip", "security", "hardware", "cp
 class RunDiagnostic(BaseModel):
     action: str = Field(description="One of: " + ", ".join(DIAGNOSTICS) + ".", json_schema_extra={"enum": list(DIAGNOSTICS)})
     url: str = Field("", description="For 'website' and 'lab_webapp': the site to check, e.g. example.com.")
-    path: str = Field("", description="For 'files': one file to analyze in depth (empty = scan the usual folders). For 'deps' / 'code_audit' / 'lab_code': a project folder (empty = the Jarvis project).")
+    path: str = Field("", description="For 'files': one file to analyze in depth (empty = scan the usual folders). For 'deps' / 'code_audit' / 'lab_code': a project folder (empty = the Azarvis project).")
     target: str = Field("", description="For 'investigate' / 'lab_passive': a domain or public IP (public records only). For 'traceroute': a host name or IP.")
     query: str = Field("", description="For 'cve': a CVE id (CVE-2021-44228) or product name ('openssh 9.6').")
     network_owner_confirmed: bool = Field(False, description=(
@@ -474,7 +474,7 @@ def run_diagnostic(args: RunDiagnostic, ctx: ToolContext) -> dict:
     }
 
 
-BOOKING_NOTE = ("Live prices from the provider, valid for minutes. Jarvis cannot book from chat: the user picks an option in the "
+BOOKING_NOTE = ("Live prices from the provider, valid for minutes. Azarvis cannot book from chat: the user picks an option in the "
                 "Bookings tab, checks the summary and confirms there (payment happens there too). Never invent prices, availability or booking references.")
 
 

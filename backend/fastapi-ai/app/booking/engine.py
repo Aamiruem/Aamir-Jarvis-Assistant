@@ -8,7 +8,7 @@ Rules it enforces (from the spec, and because money is involved):
 - If payment succeeded but the provider booking fails, the payment is refunded automatically.
 - If the provider call's outcome is unknown (timeout), nothing is refunded or retried blindly: the
   booking goes to needs_review with what to check, because the order may exist.
-- Card/UPI details never reach Jarvis (Razorpay Checkout); dates of birth are deleted once booked.
+- Card/UPI details never reach Azarvis (Razorpay Checkout); dates of birth are deleted once booked.
 """
 from __future__ import annotations
 
@@ -373,7 +373,7 @@ def providers() -> list[dict]:
         {"id": "razorpay", "category": "payments", "name": "Razorpay", "connected": razorpay.configured(), "mode": razorpay.mode(),
          "can": ["checkout", "verify", "refund"], "env": "RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET", "signup": "https://dashboard.razorpay.com/signup"},
         {"id": "irctc", "category": "trains", "name": "IRCTC (Indian Railways)", "connected": False, "mode": None, "can": [],
-         "note": "Booking APIs are only for IRCTC-authorised agents. Book on IRCTC; Jarvis can plan around it.", "link": "https://www.irctc.co.in/nget/train-search"},
+         "note": "Booking APIs are only for IRCTC-authorised agents. Book on IRCTC; Azarvis can plan around it.", "link": "https://www.irctc.co.in/nget/train-search"},
         {"id": "buses", "category": "buses", "name": "Bus operators", "connected": False, "mode": None, "can": [],
          "note": "No public booking API (partner-only).", "link": "https://www.redbus.in/"},
         {"id": "movies", "category": "movies", "name": "Cinemas", "connected": False, "mode": None, "can": [],

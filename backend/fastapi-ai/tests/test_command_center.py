@@ -68,4 +68,4 @@ def test_no_claude_key_means_degraded(monkeypatch):
     monkeypatch.setattr(cc, "key_status", lambda: "no_key")
     out = run("cc-d")
     assert out["status"]["level"] == "degraded"
-    assert out["feed"][0]["title"] == "Claude isn't connected"
+    assert out["feed"][0]["title"] == "The AI isn't connected"

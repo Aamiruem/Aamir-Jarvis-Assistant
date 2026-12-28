@@ -143,7 +143,7 @@ def cert_transparency(client: httpx.Client, domain: str, limit: int = 100) -> li
 
 def internetdb(client: httpx.Client, ip: str) -> dict:
     """Shodan InternetDB (free, no key): ports, hostnames, software (CPE), tags and CVEs Shodan's own
-    internet-wide crawl last saw on this IP. Jarvis sends no traffic to the target for this."""
+    internet-wide crawl last saw on this IP. Azarvis sends no traffic to the target for this."""
     r = client.get(f"https://internetdb.shodan.io/{ip}", timeout=10)
     if r.status_code == 404:
         return {"ip": ip, "ports": [], "hostnames": [], "cpes": [], "tags": [], "vulns": [], "indexed": False}
@@ -218,7 +218,7 @@ def exposure(ctx, client, public_ips, findings, sections, unavailable):
             findings.append(finding(t["severity"], f"{ip} is on a threat blocklist", f"{t['feed']}: {t['detail']}", "Do not connect to it; block it in your firewall."))
     if exposed:
         sections.append(table("Publicly indexed services (Shodan InternetDB)", ["IP", "Open ports seen", "Software (CPE)", "Tags", "Known CVEs"], exposed,
-                              note="From Shodan's own internet-wide crawl, not a scan by Jarvis; may be days old."))
+                              note="From Shodan's own internet-wide crawl, not a scan by Azarvis; may be days old."))
     if routes:
         sections.append(table("Routing (BGP, RIPEstat)", ["IP", "Announced prefix", "Announced", "Origin AS", "Address block"], routes))
     if feeds is not None and public_ips and not listed:

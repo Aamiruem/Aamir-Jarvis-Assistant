@@ -1,4 +1,4 @@
-"""WhatsApp Jarvis status for the web app (Automate tab): is it set up, is the relay reachable,
+"""WhatsApp Azarvis status for the web app (Automate tab): is it set up, is the relay reachable,
 and a test message to the owner. Behind the internal key, like every other router."""
 from fastapi import APIRouter, HTTPException
 
@@ -32,7 +32,7 @@ async def test():
         raise HTTPException(status_code=400, detail="WhatsApp isn't set up yet: run npm run whatsapp:setup")
     try:
         await Relay(settings.whatsapp_relay_url, settings.whatsapp_relay_key).send(
-            "👋 Hello from Azarvis! WhatsApp Jarvis is connected. Send *menu* to see what I can do."
+            "👋 Hello from Azarvis! WhatsApp Azarvis is connected. Send *menu* to see what I can do."
         )
     except RelayError as e:
         raise HTTPException(status_code=502, detail=str(e))

@@ -1075,7 +1075,7 @@ ACTIONS: dict[str, dict] = {
     "deps": {"title": "Dependency vulnerabilities", "fn": lambda ctx, p: _vuln().dependency_scan(ctx, p.get("path")), "icon": "database", "input": "folder", "does": "Exact package versions from lock files and .venv checked against OSV.dev (GitHub advisories, PyPA, npm)."},
     "cve": {"title": "CVE lookup", "fn": lambda ctx, p: _vuln().cve_lookup(ctx, p.get("query", "")), "icon": "search", "input": "query", "does": "Any CVE id or product name from NIST NVD: CVSS, weakness, date, and CISA known-exploited status."},
     "code_audit": {"title": "Audit my code", "fn": lambda ctx, p: _code().code_audit(ctx, p.get("path")), "icon": "code", "input": "folder", "does": "Committed secrets (masked), Bandit Python findings and risky JS/TS patterns in a project folder."},
-    "toolbox": {"title": "Security toolbox", "fn": lambda ctx, p: _tb().act_toolbox(ctx, p), "icon": "briefcase", "does": "Which professional tools (Nmap, Bandit, Wireshark, ZAP, Trivy…) are installed and how Jarvis uses them."},
+    "toolbox": {"title": "Security toolbox", "fn": lambda ctx, p: _tb().act_toolbox(ctx, p), "icon": "briefcase", "does": "Which professional tools (Nmap, Bandit, Wireshark, ZAP, Trivy…) are installed and how Azarvis uses them."},
     "emergency": {"title": "Emergency system diagnostics", "fn": act_emergency, "icon": "siren", "does": "Fast triage: overload, full disks, network down, crashes, blue screens, antivirus off."},
 }
 

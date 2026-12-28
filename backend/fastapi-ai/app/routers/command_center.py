@@ -102,7 +102,7 @@ async def _providers() -> list[dict]:
     claude = claude_key_status()
     gateway = gateway_key_status()
     claude_detail = {
-        "ok": "Connected · powers Jarvis" if provider() == "anthropic" else "Connected", "no_key": "No API key", "invalid_key": "Key rejected",
+        "ok": "Connected · powers Azarvis" if provider() == "anthropic" else "Connected", "no_key": "No API key", "invalid_key": "Key rejected",
         "no_credits": "Out of credits", "unreachable": "Can't reach the API", "unknown": "Checking…",
     }.get(claude, claude)
 
@@ -122,8 +122,8 @@ async def _providers() -> list[dict]:
         {"id": "gateway", "name": settings.ai_gateway_name, "kind": "llm",
          "state": "connected" if gateway == "ok" else ("not_linked" if gateway == "no_key" else "problem" if gateway != "unknown" else "checking"),
          "detail": (f"answering now ({model_of("gateway")})") if provider() == "gateway" else ("standby: answers if Claude is unavailable" if gateway == "ok" else "add AI_GATEWAY_API_KEY to use it")},
-        {"id": "gemini", "name": "Gemini", "kind": "llm", **key(settings.gemini_api_key, "not used by Jarvis yet")},
-        {"id": "openrouter", "name": "OpenRouter", "kind": "llm", **key(settings.openrouter_api_key, "not used by Jarvis yet")},
+        {"id": "gemini", "name": "Gemini", "kind": "llm", **key(settings.gemini_api_key, "not used by Azarvis yet")},
+        {"id": "openrouter", "name": "OpenRouter", "kind": "llm", **key(settings.openrouter_api_key, "not used by Azarvis yet")},
         {"id": "ollama", "name": "Ollama", "kind": "llm", **(await _ollama())},
         {"id": "claude_code", "name": "Claude Code", "kind": "tool", **installed(bool(shutil.which("claude")), "CLI")},
         {"id": "cursor", "name": "Cursor", "kind": "tool", **installed(bool(shutil.which("cursor") or (localapp and _has(os.path.join(localapp, "Programs", "cursor", "Cursor.exe")))), "App")},
@@ -145,7 +145,7 @@ def _device() -> dict | None:
 def _feed(db: dict, device: dict | None, claude_state: str, now: datetime) -> list[dict]:
     feed = []
     if claude_state not in ("connected", "checking"):
-        feed.append({"level": "warn", "title": "Claude isn't connected", "body": "Jarvis can't answer until the API key works. Check it in Account.", "action": "account"})
+        feed.append({"level": "warn", "title": "The AI isn't connected", "body": "Azarvis can't answer until the API key works. Check it in Settings.", "action": "account"})
     if db["overdue"]:
         n = len(db["overdue"])
         first = db["overdue"][0]["title"]
@@ -190,12 +190,12 @@ async def command_center(caller: Caller = Depends(get_caller)):
 
     reasons = []
     if claude_state not in ("connected", "checking"):
-        reasons.append("Claude not connected")
+        reasons.append("AI not connected")
     if device and (device["cpu"]["percent"] >= 90 or device["memory"]["percent"] >= 92 or device["disk"]["percent"] >= 95):
         reasons.append("PC resources high")
     if db["overdue"]:
         reasons.append(f"{len(db['overdue'])} overdue")
-    status = "degraded" if "Claude not connected" in reasons else "attention" if reasons else "optimal"
+    status = "degraded" if "AI not connected" in reasons else "attention" if reasons else "optimal"
 
     linked = [p for p in providers if p["state"] in ("connected", "key_set", "installed")]
     return {
@@ -203,7 +203,7 @@ async def command_center(caller: Caller = Depends(get_caller)):
         "time": local.isoformat(timespec="seconds"),
         "timezone": settings.default_timezone,
         "core": {
-            "model": settings.claude_model,
+            "model": model_of(provider()),
             "claude": claude_state,
             "memories": db["memories"],
             "voice": {"neural": voice_neural, "listen": "browser speech recognition", "languages": 39},

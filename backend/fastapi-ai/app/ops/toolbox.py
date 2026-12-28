@@ -1,9 +1,9 @@
 """The professional security tools on this PC, and the Nmap adapter.
 
 detect() finds which tools are installed (PATH and their usual Windows folders) and their versions.
-Jarvis drives the ones that inspect *your own* systems: Nmap (service versions in the authorized
+Azarvis drives the ones that inspect *your own* systems: Nmap (service versions in the authorized
 network audit), Bandit (code audit), Semgrep/Trivy/Gitleaks when present. Exploitation and
-brute-force tools (Metasploit, SQLMap, Masscan, Nikto) are listed but never run by Jarvis: they
+brute-force tools (Metasploit, SQLMap, Masscan, Nikto) are listed but never run by Azarvis: they
 belong in a lab you control, operated by you.
 """
 from __future__ import annotations
@@ -23,13 +23,13 @@ TOOLS: list[dict] = [
     {"id": "bandit", "name": "Bandit", "python": "bandit", "use": "Python security linting in 'Audit my code'.", "driven": True, "url": "https://bandit.readthedocs.io (pip install bandit)"},
     {"id": "semgrep", "name": "Semgrep", "exe": "semgrep", "ver": ["--version"], "use": "Multi-language code rules (not yet wired; detected only).", "driven": False, "url": "https://semgrep.dev"},
     {"id": "trivy", "name": "Trivy", "exe": "trivy", "ver": ["--version"], "use": "Container/IaC scanning (dependency CVEs already covered via OSV.dev).", "driven": False, "url": "https://trivy.dev"},
-    {"id": "gitleaks", "name": "Gitleaks", "exe": "gitleaks", "ver": ["version"], "use": "Secret scanning (Jarvis has built-in Gitleaks-style rules).", "driven": False, "url": "https://github.com/gitleaks/gitleaks"},
-    {"id": "tshark", "name": "Wireshark / TShark", "exe": "tshark", "dirs": ["Wireshark"], "ver": ["--version"], "use": "Packet capture: run it yourself on networks you own; Jarvis reads connection tables instead.", "driven": False, "url": "https://www.wireshark.org"},
-    {"id": "zap", "name": "OWASP ZAP", "exe": "zap", "dirs": ["ZAP\\Zed Attack Proxy", "OWASP\\Zed Attack Proxy"], "file": "zap.bat", "use": "Active web app testing of sites you own (Jarvis does the passive check).", "driven": False, "url": "https://www.zaproxy.org"},
-    {"id": "yara", "name": "YARA", "exe": "yara64", "alt": ["yara"], "ver": ["--version"], "use": "Malware pattern matching (Jarvis uses Defender + its own file checks).", "driven": False, "url": "https://virustotal.github.io/yara/"},
-    {"id": "metasploit", "name": "Metasploit Framework", "exe": "msfconsole", "dirs": ["metasploit-framework\\bin"], "use": "Exploitation framework. Never run by Jarvis: use only in your own lab.", "driven": False, "url": "https://www.metasploit.com"},
-    {"id": "sqlmap", "name": "SQLMap", "exe": "sqlmap", "use": "SQL-injection exploitation. Never run by Jarvis: authorized testers only.", "driven": False, "url": "https://sqlmap.org"},
-    {"id": "nikto", "name": "Nikto", "exe": "nikto", "use": "Aggressive web server scanner. Never run by Jarvis against sites you don't own.", "driven": False, "url": "https://github.com/sullo/nikto"},
+    {"id": "gitleaks", "name": "Gitleaks", "exe": "gitleaks", "ver": ["version"], "use": "Secret scanning (Azarvis has built-in Gitleaks-style rules).", "driven": False, "url": "https://github.com/gitleaks/gitleaks"},
+    {"id": "tshark", "name": "Wireshark / TShark", "exe": "tshark", "dirs": ["Wireshark"], "ver": ["--version"], "use": "Packet capture: run it yourself on networks you own; Azarvis reads connection tables instead.", "driven": False, "url": "https://www.wireshark.org"},
+    {"id": "zap", "name": "OWASP ZAP", "exe": "zap", "dirs": ["ZAP\\Zed Attack Proxy", "OWASP\\Zed Attack Proxy"], "file": "zap.bat", "use": "Active web app testing of sites you own (Azarvis does the passive check).", "driven": False, "url": "https://www.zaproxy.org"},
+    {"id": "yara", "name": "YARA", "exe": "yara64", "alt": ["yara"], "ver": ["--version"], "use": "Malware pattern matching (Azarvis uses Defender + its own file checks).", "driven": False, "url": "https://virustotal.github.io/yara/"},
+    {"id": "metasploit", "name": "Metasploit Framework", "exe": "msfconsole", "dirs": ["metasploit-framework\\bin"], "use": "Exploitation framework. Never run by Azarvis: use only in your own lab.", "driven": False, "url": "https://www.metasploit.com"},
+    {"id": "sqlmap", "name": "SQLMap", "exe": "sqlmap", "use": "SQL-injection exploitation. Never run by Azarvis: authorized testers only.", "driven": False, "url": "https://sqlmap.org"},
+    {"id": "nikto", "name": "Nikto", "exe": "nikto", "use": "Aggressive web server scanner. Never run by Azarvis against sites you don't own.", "driven": False, "url": "https://github.com/sullo/nikto"},
 ]
 
 
@@ -121,10 +121,10 @@ def act_toolbox(ctx, params):
     f = []
     for t in tools:
         if t["installed"] and t["driven"]:
-            f.append({"severity": "ok", "title": f"{t['name']} {t['version'] or ''} is used by Jarvis", "detail": t["use"], "fix": ""})
+            f.append({"severity": "ok", "title": f"{t['name']} {t['version'] or ''} is used by Azarvis", "detail": t["use"], "fix": ""})
         elif not t["installed"] and t["driven"]:
             f.append({"severity": "info", "title": f"{t['name']} not installed", "detail": t["use"], "fix": f"Install from {t['url']} to enable it."})
-    return {"summary": f"{sum(t['installed'] for t in tools)} of {len(tools)} tools installed · Jarvis drives: {', '.join(t['name'] for t in tools if t['driven'] and t['installed']) or 'built-in checks only'}",
+    return {"summary": f"{sum(t['installed'] for t in tools)} of {len(tools)} tools installed · Azarvis drives: {', '.join(t['name'] for t in tools if t['driven'] and t['installed']) or 'built-in checks only'}",
             "score": None, "findings": f,
-            "sections": [table("Security toolbox", ["Tool", "Installed", "Version", "How Jarvis uses it", "Get it"], [[t["name"], "yes" if t["installed"] else "no", t["version"] or "", t["use"], t["url"]] for t in tools],
-                               note="Exploitation tools are detected only. Jarvis never launches attacks; active tests stay on networks and sites you own.")]}
+            "sections": [table("Security toolbox", ["Tool", "Installed", "Version", "How Azarvis uses it", "Get it"], [[t["name"], "yes" if t["installed"] else "no", t["version"] or "", t["use"], t["url"]] for t in tools],
+                               note="Exploitation tools are detected only. Azarvis never launches attacks; active tests stay on networks and sites you own.")]}

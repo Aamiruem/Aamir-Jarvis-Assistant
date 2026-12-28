@@ -207,6 +207,19 @@ async def _check(which: str, key: str) -> None:
     _status[(which, key)] = {"status": status, "at": time.monotonic()}
 
 
+def note_ok(which: str) -> None:
+    """A real answer just came from this provider, so its key works."""
+    _status[(which, key_of(which))] = {"status": "ok", "at": time.monotonic()}
+
+
+async def finish_checks(seconds: float = 5) -> None:
+    """Waits for running key checks. A hosted service is paused between requests, so a check left in the
+    background there would time out while paused and wrongly report the AI as unreachable."""
+    running = [t for t in _checks.values() if not t.done()]
+    if running:
+        await asyncio.wait(running, timeout=seconds)
+
+
 def _status_of(which: str, key: str) -> str:
     """The last known status of one key; refreshes it in the background when stale. Never waits."""
     entry = _status.get((which, key))
