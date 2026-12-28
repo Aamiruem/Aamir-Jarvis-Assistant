@@ -200,7 +200,8 @@ def _status_for(e: Exception) -> str | None:
         openai = None
     if isinstance(e, anthropic.AuthenticationError) or (openai and isinstance(e, openai.AuthenticationError)):
         return "invalid_key"
-    text = str(e).lower()
+    # Newer OpenAI libraries leave Google's text out of the message, but still carry it in the body.
+    text = f"{e} {getattr(e, 'body', None) or ''}".lower()
     if any(t in text for t in ("api key not valid", "pass a valid api key", "invalid auth key")):  # how Google says it, with HTTP 400
         return "invalid_key"
     if any(t in text for t in ("credit balance", "no credits", "insufficient_quota", "exceeded your current quota", "billing", "insufficient balance", "insufficient_balance", "insufficient funds")):
