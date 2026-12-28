@@ -145,3 +145,48 @@
 :root[data-theme='light'] .sb-link.active .sb-ico { color: #fff; background: hsl(var(--h) 70% 42%); }
 @media (max-height: 820px) { .sb-ico { width: 26px; height: 26px; border-radius: 7px; } }
 @media (prefers-reduced-motion: reduce) { .sb-ico { transition: none; } .sb-link:hover .sb-ico { transform: none; } }
+
+/* ---------- Clean, flat shell (2026-12-28) ----------
+   Mail-style: a large "New chat" button, plain icons, a filled pill on the current screen, a wide
+   rounded search box. Everyday screens are always visible; the rest open under "More tools". */
+.app .sidebar.sb, :root[data-theme='light'] .app .sidebar.sb { background: var(--sidebar-bg); border-right: 0; padding: 12px 12px 10px; }
+.app .sidebar.sb .sb-foot, :root[data-theme='light'] .app .sidebar.sb .sb-foot { background: var(--sidebar-bg); border-top-color: var(--border); }
+.sb-start { padding: 4px 0 14px; }
+.sb-new { flex: 0 1 auto; height: 52px; padding: 0 22px 0 18px; border-radius: 16px; gap: 12px; font-weight: 500; color: var(--compose-text); background: var(--compose-bg); }
+.sb-new:hover { filter: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.sb-mic { width: 52px; height: 52px; border: 0; border-radius: 16px; background: var(--side-hover); }
+.sb-mic::after { top: 11px; right: 11px; box-shadow: 0 0 0 2px var(--side-hover); }
+.sb-group { gap: 2px; }
+.sb-link, .app .sidebar.sb .sb-more { height: 36px; gap: 14px; padding: 0 14px 0 12px; border-radius: 999px; font: 500 14px/1 var(--font-sans); color: var(--text); }
+.sb-link:hover { background: var(--side-hover); }
+.sb-link.active { background: var(--side-active-bg); color: var(--side-active-text); font-weight: 600; }
+.sb-link.active::before { display: none; }
+.sb-ico, :root[data-theme='light'] .sb-ico, .sb-link:hover .sb-ico, :root[data-theme='light'] .sb-link:hover .sb-ico,
+.sb-link.active .sb-ico, :root[data-theme='light'] .sb-link.active .sb-ico { width: 24px; height: 24px; border: 0; background: none; box-shadow: none; transform: none; }
+.sb-link.active .sb-ico, :root[data-theme='light'] .sb-link.active .sb-ico { color: inherit; }
+.sb-more { display: flex; align-items: center; width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+.app .sidebar.sb .sb-more { color: var(--muted); }
+.sb-more:hover { background: var(--side-hover); }
+.sb-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sb-more .icon:first-child { width: 24px; }
+.sb-more-chev { transition: transform 0.15s; transform: rotate(90deg); }
+.sb-more[aria-expanded='true'] .sb-more-chev { transform: rotate(-90deg); }
+.umenu-avatar { background: var(--accent); color: var(--on-accent); }
+
+.app .topbar { min-height: 64px; background: var(--topbar-bg); border-bottom: 0; backdrop-filter: none; }
+.app .topbar .search-bar { max-width: 720px; height: 46px; padding: 0 18px; border: 1px solid transparent; border-radius: 999px; background: var(--side-hover); font-size: 15px; }
+.app .topbar .search-bar:hover { box-shadow: none; border-color: transparent; }
+.app .topbar .search-bar:focus-within { background: var(--surface); border-color: transparent; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border); }
+.app .topbar-tools { border: 0; background: none; }
+.app .topbar-tools .icon-btn { width: 40px; height: 40px; border-radius: 50%; }
+@media (min-width: 761px) {
+  .app .main { background: var(--bg); }
+  /* Square corner: Chrome paints stray colours in a rounded corner of a scrolling area. */
+  .app .content { background: var(--surface); border-radius: 0; }
+}
+@media (max-width: 760px) {
+  .app .sidebar.sb .sb-link, .app .sidebar.sb .sb-more { height: 46px; }
+  .app .sidebar.sb .sb-ico { width: 26px; height: 26px; }
+  .app .sidebar.sb .sb-new, .app .sidebar.sb .sb-mic { height: 52px; }
+  .app .sidebar.sb .sb-mic { width: 52px; }
+}

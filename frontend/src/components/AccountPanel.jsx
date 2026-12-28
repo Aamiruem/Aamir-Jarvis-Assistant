@@ -3,8 +3,11 @@ import { api } from '../api.js';
 import { PageHeader } from '../ui.jsx';
 import SecurityPanel from './SecurityPanel.jsx';
 import VoiceSettings from './VoiceSettings.jsx';
+import AiConnection from './AiConnection.jsx';
+import { setAllTools, useAllTools } from '../simpleView.js';
 
 export default function AccountPanel({ user, onUserChange, onDeleted }) {
+  const allTools = useAllTools();
   const [name, setName] = useState(user.name);
   const [pw, setPw] = useState({ current: '', next: '' });
   const [deletePw, setDeletePw] = useState('');
@@ -43,9 +46,6 @@ export default function AccountPanel({ user, onUserChange, onDeleted }) {
       <PageHeader icon="user" hue={150} title={user.name} subtitle={`${user.email} · ${user.role === 'admin' ? 'Administrator' : 'Operator'}`}>
         <span className="avatar xl">{user.name.slice(0, 1).toUpperCase()}</span>
       </PageHeader>
-      <p className="muted small">
-        User id: <code>{user.id}</code> (set this as JARVIS_USER_ID to use your data from the MCP server or CLI)
-      </p>
       {msg && <div className="success">{msg}</div>}
       {error && <div className="error">{error}</div>}
 
@@ -63,6 +63,16 @@ export default function AccountPanel({ user, onUserChange, onDeleted }) {
           ))}
         </div>
       )}
+
+      <h3>AI connection</h3>
+      <AiConnection />
+
+      <h3>Menu</h3>
+      <label className="ws-card ws-check">
+        <input type="checkbox" checked={allTools} onChange={(e) => setAllTools(e.target.checked)} />
+        <span><strong>Show all tools</strong><small className="muted">Command Center, Automate, Agent Studio, Bookings, Cyber Ops, the labs, games and page pictures. Switch off for a shorter menu and faster pages.</small></span>
+      </label>
+      {allTools && <p className="muted small">User id: <code>{user.id}</code> (set this as JARVIS_USER_ID to use your data from the MCP server or CLI)</p>}
 
       <h3>Voice</h3>
       <VoiceSettings />

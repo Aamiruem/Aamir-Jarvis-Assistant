@@ -30,12 +30,12 @@ const FRESH_MS = 3000; // a health check younger than this is trusted without as
 let last = { up: false, at: 0, info: null, url: null };
 let inFlight = null;
 
-/** GET /health on the AI service (timeout 2 s). Returns its JSON, or null when it's down. */
+/** GET /health on the AI service (timeout 6 s: a busy PC can be slow; a stopped service refuses at once. 15 s for a hosted service, which may first have to wake up). Returns its JSON, or null when it's down. */
 export function checkAi() {
   inFlight ??= resolveAiUrl()
     .then((url) =>
       // A tunnel to the owner's PC answers slower than localhost: give it longer.
-      fetch(`${url}/health`, { signal: AbortSignal.timeout(usingTunnel() ? 6000 : 2000) })
+      fetch(`${url}/health`, { signal: AbortSignal.timeout(url.startsWith('https:') ? 15_000 : 6000) })
         .then(async (res) => (res.ok ? res.json().catch(() => ({})) : null))
         .catch(() => null)
         .then((info) => ({ info, url })),

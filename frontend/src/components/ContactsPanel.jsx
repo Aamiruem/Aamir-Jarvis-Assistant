@@ -28,7 +28,7 @@ function Avatar({ name, size = '' }) {
 }
 
 function ContactForm({ initial, onSave, onClose }) {
-  const [form, setForm] = useState({ ...initial, tags: (initial.tags || []).join(', ') });
+  const [form, setForm] = useState({ ...Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, v ?? ''])), tags: (initial.tags || []).join(', ') }); // empty fields arrive as null
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const first = useRef(null);

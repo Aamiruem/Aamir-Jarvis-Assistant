@@ -25,7 +25,7 @@ const savedView = () => {
   }
 };
 
-/** The robot's face: what Jarvis is really doing right now. */
+/** The robot's face: what Azarvis is really doing right now. */
 export function robotMood({ offline, safe, running, latest }) {
   if (offline) return ['offline', 'Offline'];
   if (safe) return ['safe', 'Safe mode: hands off'];
@@ -68,7 +68,7 @@ const GROUPS = [
   ['Global intelligence', ['investigate']],
 ];
 const PROFILES = { home: 'My own home network', org: 'An organisation network I am authorized to test', lab: 'My own training lab' };
-const COMMAND_EXAMPLES = ['JARVIS, analyze my entire laptop', 'my internet keeps dropping', 'traceroute to github.com', 'audit my code for leaked secrets', 'tell me about CVE-2021-44228'];
+const COMMAND_EXAMPLES = ['AZARVIS, analyze my entire laptop', 'my internet keeps dropping', 'traceroute to github.com', 'audit my code for leaked secrets', 'tell me about CVE-2021-44228'];
 
 /** The request params for an action's single input value. */
 function inputParams(kind, v) {
@@ -473,7 +473,7 @@ function Result({ job, onRerun, onAsk, onCancel, onFix }) {
             <button type="button" className="ops-btn sm" onClick={download}><Icon name="download" size="1em" /> Report (.md)</button>
             <button type="button" className="ops-btn sm" onClick={printPdf}><Icon name="file" size="1em" /> PDF</button>
             <button type="button" className="ops-btn sm" onClick={exportJson}><Icon name="code" size="1em" /> JSON</button>
-            <button type="button" className="ops-btn sm" onClick={explain}><Icon name="sparkles" size="1em" /> Ask Jarvis to explain</button>
+            <button type="button" className="ops-btn sm" onClick={explain}><Icon name="sparkles" size="1em" /> Ask Azarvis to explain</button>
             <button type="button" className="ops-btn sm" onClick={onRerun}><Icon name="refresh" size="1em" /> Run again</button>
           </div>
           {problems.length > 0 && <ul className="ops-findings">{problems.map((f, i) => <Finding key={i} f={f} />)}</ul>}
@@ -543,7 +543,7 @@ function InputDialog({ action, onOk, onCancel, initial = '' }) {
     url: { blurb: 'A passive check: one normal visit, the HTTPS certificate and the security headers, mapped to the OWASP Top 10. Safe for any public site.', ph: 'example.com', label: 'Website address', cta: 'Check site' },
     target: { blurb: 'Public records only: DNS, WHOIS/RDAP, the owner and ASN, TLS certificate, subdomains from Certificate Transparency, and email security (SPF/DMARC). Nothing on the target is scanned or accessed beyond one normal visit — safe for any domain or public IP.', ph: 'example.com  or  1.1.1.1', label: 'Domain or public IP', cta: 'Investigate' },
     path: { blurb: "Leave empty to scan Downloads, Desktop, Documents, Startup and Temp. Or paste one file's full path for a deep analysis: real type, SHA-256, signature, script red flags and a Microsoft Defender scan (nothing is quarantined or deleted).", ph: 'C:\\Users\\you\\Downloads\\file.exe (optional)', label: 'File path', cta: value.trim() ? 'Analyze file' : 'Scan folders' },
-    folder: { blurb: action.id === 'deps' ? 'Exact package versions from lock files and .venv folders, checked against OSV.dev. Leave empty to check the Jarvis project itself.' : 'Committed secrets (shown masked), Bandit Python findings and risky JavaScript patterns. Nothing is uploaded or changed. Leave empty to audit the Jarvis project itself.', ph: 'C:\\path\\to\\your\\project (optional)', label: 'Project folder', cta: value.trim() ? 'Scan folder' : 'Scan the Jarvis project' },
+    folder: { blurb: action.id === 'deps' ? 'Exact package versions from lock files and .venv folders, checked against OSV.dev. Leave empty to check the Azarvis project itself.' : 'Committed secrets (shown masked), Bandit Python findings and risky JavaScript patterns. Nothing is uploaded or changed. Leave empty to audit the Azarvis project itself.', ph: 'C:\\path\\to\\your\\project (optional)', label: 'Project folder', cta: value.trim() ? 'Scan folder' : 'Scan the Azarvis project' },
     query: { blurb: 'Official NIST National Vulnerability Database: CVSS score, weakness type, dates and whether CISA lists it as actively exploited.', ph: 'CVE-2021-44228  or  openssh 9.6', label: 'CVE id or product', cta: 'Look up' },
   }[kind];
   if (action.id === 'traceroute') Object.assign(copy, { blurb: 'Shows each router between this PC and the host, the delay at each hop and which network runs it. Uses Windows tracert, like any network admin.', ph: 'google.com  or  8.8.8.8', label: 'Host or IP', cta: 'Trace route' });
@@ -596,7 +596,7 @@ export function IntelPanel({ jobs, disabled, onRun, onOpen, selectedId }) {
     <section className="ops-panel od-intel" aria-labelledby="od-intel-title">
       <header>
         <h2 id="od-intel-title"><Icon name="search" /> Global IP &amp; domain investigation</h2>
-        <p>Public records and existing internet indexes only: Jarvis scans nothing it doesn't own. Every report says what is verified, what is an estimate and what is unavailable.</p>
+        <p>Public records and existing internet indexes only: Azarvis scans nothing it doesn't own. Every report says what is verified, what is an estimate and what is unavailable.</p>
       </header>
       <form className="ops-command-row" onSubmit={(e) => { e.preventDefault(); go(INTEL_MODULES[0]); }}>
         <span className="prompt">TARGET&gt;</span>
@@ -759,7 +759,7 @@ function CommandBar({ disabled, onCommand, notes, jobs }) {
   return (
     <section className="ops-panel ops-command">
       <form className="ops-command-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <span className="prompt" aria-hidden="true">JARVIS&gt;</span>
+        <span className="prompt" aria-hidden="true">AZARVIS&gt;</span>
         <input value={mic.listening ? mic.transcript || 'Listening…' : text} onChange={(e) => setText(e.target.value)} disabled={disabled || busy}
           placeholder="Solve this problem… e.g. my internet keeps dropping, audit my code, traceroute to github.com" aria-label="Universal command" spellCheck={false} />
         {mic.supported !== false && (
@@ -1006,7 +1006,7 @@ export default function OpsCenter({ onAsk }) {
         ? <AiOffline message={unreachable} what="Cyber Ops" onReady={() => { setUnreachable(''); api.opsActions().then((d) => { setCatalog(d.actions); setUnsupported(d.supported ? '' : d.reason); }).catch((e) => setUnreachable(e.message)); loadJobs(); }} />
         : <p className="ops-error"><Icon name="alert" size="1em" /> {offline}</p>)}
       {safe.on && (
-        <p className="ops-safe-banner"><Icon name="shield" size="1em" /> Emergency safe mode is on: Jarvis takes no actions (no PC control, fixes or network scans). Read-only checks still work.
+        <p className="ops-safe-banner"><Icon name="shield" size="1em" /> Emergency safe mode is on: Azarvis takes no actions (no PC control, fixes or network scans). Read-only checks still work.
           <button type="button" className="ops-btn sm" onClick={toggleSafe}>Turn off</button></p>
       )}
 

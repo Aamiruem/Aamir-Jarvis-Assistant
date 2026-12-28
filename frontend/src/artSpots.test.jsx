@@ -4,6 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTION_EVENT, askAzarvis, openTab, reach, startVoice } from './artActions.js';
+import { setAllTools } from './simpleView.js';
 import { PageHeader } from './ui.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -11,6 +12,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host;
 let root;
 beforeEach(() => {
+  localStorage.setItem('azarvis.allTools', 'on');
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -40,6 +42,14 @@ describe('picture spots', () => {
     click(viewer.querySelector('.art-spot'));
     expect(run).toHaveBeenCalledTimes(3);
     expect(document.querySelector('.img-viewer')).toBeNull(); // picking a spot closes the view
+  });
+
+  it('the simple view leaves the picture out, and switching views applies at once', () => {
+    act(() => setAllTools(false));
+    render(createElement(PageHeader, { icon: 'tasks', title: 'Tasks', art: '/art/tasks.webp', spots: [] }));
+    expect(host.querySelector('.page-art')).toBeNull();
+    act(() => setAllTools(true));
+    expect(host.querySelector('.page-art')).not.toBeNull();
   });
 
   it('a header without a picture has no spots', () => {

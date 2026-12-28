@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findPython } from '../backend/express-api/src/python.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AI_DIR = path.join(ROOT, 'backend', 'fastapi-ai');
@@ -68,10 +69,9 @@ async function ensureCloudflared() {
 
 // ---------- 2. the website's AI service ----------
 function startAi() {
-  const python = process.platform === 'win32' ? path.join(AI_DIR, '.venv', 'Scripts', 'python.exe') : path.join(AI_DIR, '.venv', 'bin', 'python');
   const dataDir = path.join(AI_DIR, 'data', 'live');
   fs.mkdirSync(dataDir, { recursive: true });
-  const child = spawn(fs.existsSync(python) ? python : 'python', ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(PORT)], {
+  const child = spawn(findPython(AI_DIR), ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(PORT)], {
     cwd: AI_DIR,
     env: {
       ...process.env,

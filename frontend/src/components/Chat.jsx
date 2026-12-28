@@ -6,7 +6,7 @@ import { Icon } from '../icons.jsx';
 import { AiNotice, aiProblemOf, isSetupError, spokenFailure } from './AiNotice.jsx';
 import ChatHistory from './ChatHistory.jsx';
 import { share } from '../pwa.js';
-import { openUrl, quickCommand } from '../quickCommands.js';
+import { openUrl, quickCommands } from '../quickCommands.js';
 import { cleanAnswer, markOnboarded } from '../session.js';
 import { toast } from '../ui.jsx';
 import { useSpeech } from '../useSpeech.js';
@@ -45,6 +45,7 @@ const TOOL_LABELS = {
   predict_with_model: 'Made an ML prediction',
   open_website: 'Opened website',
   system_control: 'Done on your PC',
+  open_screen: 'Screen opened',
   system_status: 'Checked your PC',
   compose_email: 'Email draft opened in Gmail',
   find_contact: 'Checked your contacts',
@@ -63,10 +64,11 @@ const FOLLOW_UP_MS = 8000; // after Azarvis answers, a follow-up within this tim
 const FILLERS = ['One moment.', 'Let me check.', 'On it.', 'Sure, one second.'];
 const FILLER_AFTER_MS = 1600;
 const MODEL_KEY = 'azarvis.chatModel'; // the AI picked for chat; '' = automatic
+const shortModel = (id = '') => id.split('/').pop().replace(/^claude-/, 'Claude '); // "anthropic/claude-haiku-5.5"
 const savedModel = () => { try { return localStorage.getItem(MODEL_KEY) || ''; } catch { return ''; } };
 
 
-export default function Chat({ userId, history, conversationId, onConversation, prompt, onPromptUsed }) {
+export default function Chat({ userId, history, conversationId, onConversation, onOpenTab, prompt, onPromptUsed }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusyState] = useState(false);
@@ -102,10 +104,11 @@ export default function Chat({ userId, history, conversationId, onConversation, 
     setPicked(id);
     try { localStorage.setItem(MODEL_KEY, id); } catch { /* private window: this visit only */ }
   };
+  const loadModels = () => api.chatModels().then((list) => Array.isArray(list) && setModels(list)).catch(() => {});
   const checkAi = () => api.health().then((h) => setAiProblem(aiProblemOf(h))).catch(() => {});
   useEffect(() => {
     checkAi();
-    api.chatModels().then((list) => Array.isArray(list) && setModels(list)).catch(() => {});
+    loadModels();
   }, []);
 
   const speech = useSpeech({
@@ -311,6 +314,22 @@ export default function Chat({ userId, history, conversationId, onConversation, 
 
   const patchLast = (fn) => setMessages((ms) => [...ms.slice(0, -1), fn(ms[ms.length - 1])]);
 
+  /** One instant command. Never throws: { content, tool, error?, popupBlocked? }. */
+  async function runQuick(cmd) {
+    if (cmd.tab) return { content: cmd.say, tool: { name: 'open_screen', ok: true } };
+    try {
+      // Done by the AI service on this PC: apps, volume, lock… and links open in the default
+      // browser, which Chrome's pop-up blocker can't stop.
+      await api.systemAction(cmd.system?.action ?? 'open_url', cmd.system?.target ?? cmd.url);
+      return { content: cmd.say, tool: { name: 'system_control', ok: true } };
+    } catch (err) {
+      if (!cmd.url) return { content: '', error: err.message, tool: { name: 'system_control', ok: false } };
+      // System control unavailable (e.g. AI service on a server): open the tab from the page instead.
+      const opened = openUrl(cmd.url);
+      return { content: opened ? cmd.say : `${cmd.say} Your browser blocked the new tab, so tap the button below.`, popupBlocked: !opened, tool: { name: 'open_website', ok: true } };
+    }
+  }
+
   /** context: extra words for the AI only (e.g. the question this answers); the chat shows `text`. */
   async function send(text, { voice = false, context = '' } = {}) {
     const message = (text ?? input).trim();
@@ -321,35 +340,29 @@ export default function Chat({ userId, history, conversationId, onConversation, 
     const speakReply = handsFreeRef.current || voiceReplies || voice;
 
     // "open YouTube", "play X on YouTube": done right here, no AI round trip.
-    const cmd = quickCommand(message);
-    if (cmd) {
+    const cmds = quickCommands(message);
+    if (cmds) {
       setBusy(true);
       setMessages((ms) => [...ms, { role: 'user', content: message }, { role: 'assistant', content: '…', pending: true }]);
-      let result;
-      try {
-        // Done by the AI service on this PC: apps, volume, lock… and links open in the default
-        // browser, which Chrome's pop-up blocker can't stop.
-        await api.systemAction(cmd.system?.action ?? 'open_url', cmd.system?.target ?? cmd.url);
-        result = { content: cmd.say, tools: [{ name: 'system_control', ok: true }] };
-      } catch (err) {
-        if (cmd.url) {
-          // System control unavailable (e.g. AI service on a server): open the tab from the page instead.
-          const opened = openUrl(cmd.url);
-          result = {
-            content: opened ? cmd.say : `${cmd.say} Your browser blocked the new tab, so tap the button below.`,
-            popupBlocked: !opened,
-            tools: [{ name: 'open_website', ok: true }],
-          };
-        } else {
-          result = { content: '', error: err.message, tools: [{ name: 'system_control', ok: false }] };
-        }
-      }
-      if (cmd.url) result.links = [{ label: cmd.label, url: cmd.url }];
-      patchLast((m) => ({ ...m, ...result, pending: false }));
+      const done = [];
+      for (const cmd of cmds) done.push(await runQuick(cmd)); // in the order they were asked
+      const say = cmds.filter((_c, i) => !done[i].error).map((c) => c.say).join(' ');
+      const error = done.find((d) => d.error)?.error;
+      patchLast((m) => ({
+        ...m,
+        content: done.map((d) => d.content).filter(Boolean).join(' '),
+        tools: done.map((d) => d.tool),
+        links: cmds.filter((c) => c.url).map((c) => ({ label: c.label, url: c.url })),
+        popupBlocked: done.some((d) => d.popupBlocked),
+        error,
+        pending: false,
+      }));
       setBusy(false);
-      const said = result.error ? spokenFailure(result.error) : cmd.say;
-      if (speakReply) speech.speak(said, afterReply);
-      else afterReply();
+      const said = [say, error && spokenFailure(error)].filter(Boolean).join(' ');
+      const screen = cmds.filter((c) => c.tab).pop();
+      const finish = () => (screen && onOpenTab ? onOpenTab(screen.tab) : afterReply()); // a screen comes last: it leaves the chat
+      if (speakReply) speech.speak(said, finish);
+      else finish();
       return;
     }
 
@@ -444,7 +457,7 @@ export default function Chat({ userId, history, conversationId, onConversation, 
     <div className="chat">
       {history && <ChatHistory {...history} />}
       <div className="messages">
-        {aiProblem && !aiNoteHidden && <AiNotice problem={aiProblem} onDismiss={() => setAiNoteHidden(true)} className="chat-notice" />}
+        {aiProblem && !aiNoteHidden && <AiNotice problem={aiProblem} onDismiss={() => setAiNoteHidden(true)} onFixed={() => { checkAi(); loadModels(); }} className="chat-notice" />}
         {messages.length === 0 && (
           <div className="chat-welcome">
             <button type="button" className={`chat-bot ${speech.listening ? 'pulse' : ''}`} onClick={() => startVoice()} title="Talk to Azarvis" aria-label="Talk to Azarvis (start a voice conversation)">
@@ -520,7 +533,7 @@ export default function Chat({ userId, history, conversationId, onConversation, 
                 <button className="icon-btn" title="Read aloud" aria-label="Read reply aloud" onClick={() => speech.speak(m.content)}><Icon name="volume" size="1em" /></button>
                 <button className="icon-btn" title="Share" aria-label="Share reply" onClick={() => shareReply(m.content)}><Icon name="share" size="1em" /></button>
                 {m.by && (models.length > 1 || m.by.switched) && (
-                  <span className="meta" title={m.by.model}>{m.by.switched ? `answered by ${m.by.name}, because the first choice wasn't available` : m.by.name}</span>
+                  <span className="meta" title={m.by.model}>{m.by.switched ? `answered by ${m.by.name} (${shortModel(m.by.model)}), because the first choice wasn't available` : `${m.by.name} · ${shortModel(m.by.model)}`}</span>
                 )}
                 {m.intent && <span className="meta">intent: {m.intent}</span>}
                 {m.mind && m.mind.emotion !== 'neutral' && (

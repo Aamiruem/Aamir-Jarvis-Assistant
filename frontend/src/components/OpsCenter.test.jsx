@@ -192,10 +192,10 @@ describe('OpsCenter', () => {
     expect(host.querySelector('.ops-safe-banner')).not.toBeNull();
   });
 
-  it('project scans default to the Jarvis project when no folder is given', async () => {
+  it('project scans default to the Azarvis project when no folder is given', async () => {
     await mount();
     await click(button('Title deps'));
-    expect(button('Scan the Jarvis project')).toBeTruthy();
+    expect(button('Scan the Azarvis project')).toBeTruthy();
     await act(async () => host.querySelector('.ops-modal form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(fake.opsRun).toHaveBeenCalledWith('deps', {});
   });

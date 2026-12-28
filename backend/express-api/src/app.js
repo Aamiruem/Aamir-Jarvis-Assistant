@@ -27,6 +27,9 @@ import { createWhatsAppRouter } from './routes/whatsapp.js';
  * Builds the Express app from a container (see container.js). It doesn't connect to MongoDB
  * or listen on a port, so tests can create it with in-memory repositories.
  */
+// The /api/ai POST routes that ask the AI (and so spend credits). Tasks, uploads, predictions etc. don't.
+const USES_AI = /^\/(?:chat|vision|orchestrator\/runs|study-notes|ops\/command|rag\/query|rag\/documents\/[^/]+\/summary|contacts\/[^/]+\/draft|tasks\/(?:prioritize|breakdown)|memories\/suggest)(?:\/|$)/;
+
 export function createApp(container) {
   const app = express();
   const { requireAuth, requireAdmin } = createAuthMiddleware(container.tokens);
@@ -65,6 +68,17 @@ export function createApp(container) {
   // passOnStoreError: if the counter itself is briefly unreachable, serve the request rather than fail it.
   const limit = (prefix, options) =>
     rateLimit({ standardHeaders: true, legacyHeaders: false, passOnStoreError: true, store: container.rateLimitStore?.(prefix), ...options });
+  // Requests that use the AI key, per person per day (AI_DAILY_LIMIT, 0 = no limit): on a public website
+  // anyone can sign up, and one visitor must not be able to spend all of the owner's credits. Admins are exempt.
+  const aiPerDay = config.aiDailyLimit
+    ? limit('ai-day', {
+        windowMs: 24 * 60 * 60_000,
+        limit: config.aiDailyLimit,
+        keyGenerator: (req) => `user:${req.user.id}`,
+        skip: (req) => req.user.role === 'admin' || req.method !== 'POST' || (req.baseUrl === '/api/ai' && !USES_AI.test(req.path)),
+        handler: (_req, res) => res.status(429).json({ error: "You've reached today's limit for AI requests. It resets within 24 hours.", code: 'AI_DAILY_LIMIT' }),
+      })
+    : (_req, _res, next) => next();
   app.use('/api', limit('api', { windowMs: 60_000, limit: 300, skip: (req) => req.path.startsWith('/health') }));
 
   // Razorpay webhooks (bookings): no user token, so they can't use /api/ai. The raw body goes through
@@ -100,6 +114,7 @@ export function createApp(container) {
   app.use(
     '/api/ai',
     requireAuth,
+    aiPerDay,
     aiGate(), // while the AI service restarts, wait for it instead of answering 502
     createProxyMiddleware({
       target: config.aiServiceUrl,
@@ -128,7 +143,7 @@ export function createApp(container) {
   app.use('/api/auth', createAuthRouter({ authService: container.authService, passkeyService: container.passkeyService, requireAuth, settings: container.settings, limit }));
   const { users, conversations, sessions, audit, notes, feedback } = container;
   app.use('/api/conversations', createConversationRouter({ requireAuth, conversations }));
-  app.use('/api/chat', createChatRouter({ requireAuth, conversations }));
+  app.use('/api/chat', requireAuth, aiPerDay, createChatRouter({ requireAuth, conversations }));
   app.use('/api/user-notes', createUserNotesRouter({ requireAuth, notes }));
   // Public: the website's feedback form works without an account (rate-limited per IP).
   app.use('/api/feedback', createFeedbackRouter({ feedback, tokens: container.tokens, settings: container.settings, limit }));
@@ -137,10 +152,11 @@ export function createApp(container) {
   localAiRoutes(app, requireAuth); // POST /api/dev/start-ai: owner's PC, development only
 
   app.get('/api/health', async (req, res) => {
-    const info = await checkAi(); // 2 s timeout, so a hung AI service can't hang the health check
+    const info = await checkAi(); // 6 s timeout, so a hung AI service can't hang the health check
     res.json({
       // Only true on the owner's own PC in development: the app may offer a "Start AI service" button.
       canStartAi: !info && localStartAllowed(req),
+      canSetKey: localStartAllowed(req), // the "Connect AI" form (localAi.js)
       server: 'up',
       storage: container.storage, // "mongo", or "file" when MongoDB wasn't reachable in development
       mongo: mongoose.connection.readyState === 1 ? 'up' : 'down',

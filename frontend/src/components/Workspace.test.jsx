@@ -94,6 +94,19 @@ describe('Tasks', () => {
   });
 });
 
+describe('One-line scheduling', () => {
+  it('lets the server read the time in the text and says when the reminder is', async () => {
+    fake.tasks = async () => [];
+    fake.addTask = vi.fn(async () => ({ id: 1, title: 'Call the bank', remind_at: inDays(1, 11) }));
+    await mount(TasksPanel, {});
+    await type(field('New task'), 'Call the bank tomorrow 11am');
+    await act(async () => field('New task').form.requestSubmit());
+    await settle();
+    expect(fake.addTask).toHaveBeenCalledWith('Call the bank tomorrow 11am', '', null, { priority: 'normal', repeat: '', read_time: true });
+    expect(field('New task').value).toBe('');
+  });
+});
+
 describe('Contacts', () => {
   const sara = { id: 3, name: 'Sara Khan', email: 'sara@example.com', phone: null, company: null, notes: null, favorite: false, tags: ['client'], birthday: null };
   beforeEach(() => {
@@ -104,6 +117,16 @@ describe('Contacts', () => {
     await click([...host.querySelectorAll('.ws-filter')].find((b) => b.textContent === 'client'));
     expect(host.textContent).toContain('Sara Khan');
     expect(host.textContent).not.toContain('Dev Rao');
+  });
+  it('saves a contact that has no email or phone', async () => {
+    fake.contacts = async () => [{ ...sara, email: null }];
+    fake.updateContact = vi.fn(async () => ({}));
+    await mount(ContactsPanel, {});
+    await click(button('Edit Sara Khan'));
+    await act(async () => host.querySelector('form.modal').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    expect(fake.updateContact.mock.calls[0]).toMatchObject([3, { name: 'Sara Khan', email: null, tags: ['client'] }]);
+    expect(host.querySelector('form.modal')).toBeNull();
   });
   it('sets a follow-up tied to the person and drafts a message without sending it', async () => {
     fake.contactHistory = async () => ({ contact: sara, events: [{ id: 1, kind: 'call', note: 'Talked price', created_at: '2026-05-01T10:00:00Z' }], follow_ups: [] });

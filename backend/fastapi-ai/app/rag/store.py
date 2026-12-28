@@ -21,8 +21,11 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.sparse import issparse
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sqlalchemy import delete, func, select
 
 from app.config import settings
+from app.db import sql
+from app.db.sql import Passage
 
 CHUNK_SIZE = 900
 CHUNK_OVERLAP = 150
@@ -181,11 +184,61 @@ class VectorStore:
             ]
 
 
+class SqlVectorStore(VectorStore):
+    """The same store with the passages in the database instead of a file: used when DATABASE_URL is set,
+    so uploads survive a restart and every copy of a hosted service sees them. Indexes stay in memory and
+    are rebuilt when the user's passages changed."""
+
+    def __init__(self) -> None:
+        super().__init__()  # reads rag_chunks.json, if this service kept documents in a file before
+        self._stamps: dict[str, tuple] = {}
+        with sql.SessionLocal.begin() as s:
+            if self.chunks and not s.scalar(select(func.count(Passage.id))):
+                s.add_all(self._row(c) for c in self.chunks)
+        self.chunks = []
+
+    @staticmethod
+    def _row(c: dict) -> Passage:
+        return Passage(user_id=c.get("user_id", "local"), doc_id=c["doc_id"], source=c["source"], uri=c.get("uri"),
+                       position=c["index"], text=c["text"].replace("\x00", ""), added_at=c.get("added_at") or 0)
+
+    def _user_chunks(self, user_id: str) -> list[dict]:
+        with sql.SessionLocal() as s:
+            rows = s.scalars(select(Passage).where(Passage.user_id == user_id).order_by(Passage.id)).all()
+        return [{"user_id": r.user_id, "doc_id": r.doc_id, "source": r.source, "uri": r.uri, "index": r.position, "text": r.text, "added_at": r.added_at} for r in rows]
+
+    def _index_for(self, user_id: str) -> _UserIndex | None:
+        with sql.SessionLocal() as s:
+            stamp = tuple(s.execute(select(func.count(Passage.id), func.max(Passage.id)).where(Passage.user_id == user_id)).one())
+        if self._stamps.get(user_id) != stamp:
+            self._indexes.pop(user_id, None)
+        index = super()._index_for(user_id)
+        self._stamps[user_id] = stamp
+        return index
+
+    def add_document(self, user_id: str, source: str, text: str, uri: str | None = None) -> dict:
+        doc_id, added_at = uuid.uuid4().hex[:12], round(time.time())
+        pieces = chunk_text(text)
+        with sql.SessionLocal.begin() as s:
+            s.add_all(self._row({"user_id": user_id, "doc_id": doc_id, "source": source, "uri": uri, "index": i, "text": t, "added_at": added_at}) for i, t in enumerate(pieces))
+        return {"doc_id": doc_id, "source": source, "chunks": len(pieces)}
+
+    def _delete(self, *where) -> int:
+        with sql.SessionLocal.begin() as s:
+            return s.execute(delete(Passage).where(*where)).rowcount
+
+    def delete_document(self, user_id: str, doc_id: str) -> bool:
+        return self._delete(Passage.user_id == user_id, Passage.doc_id == doc_id) > 0
+
+    def delete_user(self, user_id: str) -> int:
+        return self._delete(Passage.user_id == user_id)
+
+
 _store: VectorStore | None = None
 
 
 def get_store() -> VectorStore:
     global _store
     if _store is None:
-        _store = VectorStore()
+        _store = SqlVectorStore() if settings.database_url.strip() else VectorStore()
     return _store

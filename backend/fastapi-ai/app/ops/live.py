@@ -63,13 +63,17 @@ def static() -> dict:
 
 # ---------- Windows counter sampler ----------
 
+# It ends with the service that started it: a service that is killed can't stop it, and a sampler left
+# behind (nobody reading its output) would use a whole CPU core for ever.
 SAMPLER_PS = r"""
+param([int]$ServicePid)
 $ErrorActionPreference = 'SilentlyContinue'
+$service = [System.Diagnostics.Process]::GetProcessById($ServicePid)
 $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { @{ name = $_.Name; ram = $_.AdapterRAM; driver = $_.DriverVersion } })
 [Console]::Out.WriteLine((@{ kind = 'info'; gpus = $gpus } | ConvertTo-Json -Compress -Depth 4))
 $paths = '\GPU Engine(*)\Utilization Percentage', '\GPU Adapter Memory(*)\Dedicated Usage', '\GPU Adapter Memory(*)\Shared Usage',
          '\Processor Information(_Total)\% Processor Performance', '\Thermal Zone Information(*)\Temperature'
-while ($true) {
+while ($service -and -not $service.HasExited) {
   $s = (Get-Counter -Counter $paths -MaxSamples 1).CounterSamples
   $eng = @{}
   foreach ($x in $s | Where-Object { $_.Path -like '*gpu engine*' }) {
@@ -121,7 +125,7 @@ class CounterSampler:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(SAMPLER_PS)
             self._proc = subprocess.Popen(
-                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self._script],
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", self._script, "-ServicePid", str(os.getpid())],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.error = None

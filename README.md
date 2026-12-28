@@ -83,6 +83,16 @@ uvicorn app.main:app --reload --port 8000
 ```
 Open http://localhost:8000/docs for the interactive API.
 
+Moved the project to another computer? A `.venv` only works on the PC that made it. Make a second one there with
+`python -m venv .venv-local` and `.venv-local\Scripts\pip install -r requirements.txt`: `npm run dev` and the app's
+"Start" button use whichever of the two works.
+
+**Everything at once:** `npm run dev` in the project folder starts the app. Add `-- --dashboard` to start the
+Next.js dashboard too.
+
+**AI key:** in the app, open **Settings → AI connection**, choose AI gateway, Claude or OpenAI and paste the key. It is
+tested first and saved in `.env` on this PC only if it works. The form only appears on the computer Azarvis runs on.
+
 **2. API + auth: Express** (terminal 2)
 ```bash
 cd backend/express-api
@@ -116,6 +126,24 @@ UI → http://localhost:3000 · Admin → http://localhost:8501 · API docs → 
 (Docker runs MongoDB **and** PostgreSQL for you.) Sign-up and sign-in codes appear in
 `docker compose logs -f express-api` until you set `OTP_PROVIDER=aws`.
 
+## Live website (Vercel)
+
+Four Vercel projects, each deployed from its own folder with `npx vercel deploy --prod`:
+
+| Project | Folder | What it is |
+|---|---|---|
+| azarvis-app | `frontend` | the website |
+| azarvis-api | `backend/express-api` | accounts, chats, the gateway to the AI service |
+| azarvis-brain | `backend/fastapi-ai` | the AI service, with a Neon Postgres database (`DATABASE_URL`) |
+| azarvis-ai | `dashboard` | the Next.js dashboard |
+
+- azarvis-brain needs `INTERNAL_API_KEY` (the same value as azarvis-api), `AI_GATEWAY_API_KEY`, `AI_GATEWAY_BASE_URL`,
+  `AI_GATEWAY_MODEL`, `SYSTEM_CONTROL=false` and `VERCEL_SUPPORT_LARGE_FUNCTIONS=1`.
+- azarvis-api needs `AI_SERVICE_URL=https://azarvis-brain.vercel.app`. `AI_DAILY_LIMIT` caps AI requests per person per
+  day, because anyone can sign up and they all use your AI key.
+- The website can't open apps or change the volume on your computer; that works in the app running on your PC.
+  `npm run live` still connects the website to the AI service on your PC instead, while it runs.
+
 ## Windows note: Smart App Control
 
 If Windows blocks a file with *"An Application Control policy has blocked this file"*, that's
@@ -131,7 +159,7 @@ side: run the stack with **Docker** or inside **WSL** (Linux isn't affected).
 - "Remind me to renew my passport next Friday", then "what's on my list?"
 - Upload a PDF, Word, Excel or CSV file in **Files**, tick it and ask a question: the answer cites its sources. Or ask in **Chat** (agentic RAG).
 - **Contacts**: import a `.vcf` from your phone, open a person, log a call, set a follow-up, let Azarvis draft the message.
-- Use an OpenAI-compatible AI gateway: `npm run set-key -- --gateway` (address and model: `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_MODEL` in `.env`). With several AI keys set, **Chat** has a picker, and *Automatic* moves on when one fails. Your chats and files are sent to the service that answers.
+- Use an OpenAI-compatible AI gateway: `npm run set-key -- --gateway` (address and model: `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_MODEL` in `.env`; `AI_GATEWAY_BUDGET_MODEL` answers when the balance is too low for that model). With several AI keys set, **Chat** has a picker, and *Automatic* moves on when one fails. Your chats and files are sent to the service that answers.
 - "What's 18% GST on 74,999 and the weather in Jaipur?" (parallel tool calls).
 - **Vision** tab → start camera → "What's on my desk?"
 - Click **Start talking** when Azarvis opens: the first time it asks a few questions and remembers you.

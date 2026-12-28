@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent.agent import run_agent
+from app.agent.agent import respond
 from app.db import sql
 from app.llm.claude import available_models, complete, friendly_error
 from app.mind import understand
@@ -76,7 +76,7 @@ async def chat_stream(req: ChatRequest, caller: Caller = Depends(get_caller)):
         yield f"data: {json.dumps({'type': 'mind', **_mind_event(insight)})}\n\n"
         done = None
         try:
-            async for ev in run_agent(req.message, [h.model_dump() for h in req.history], caller.user_id, fast=req.voice, guidance=insight.guidance(),
+            async for ev in respond(req.message, [h.model_dump() for h in req.history], caller.user_id, fast=req.voice, guidance=insight.guidance(),
                                      provider=req.provider or None, summary=req.summary):
                 if ev["type"] == "done":
                     done = ev
@@ -98,7 +98,7 @@ async def chat(req: ChatRequest, caller: Caller = Depends(get_caller)):
     nlp = analyze(req.message)
     insight = understand(caller.user_id, req.message, _sure_intent(nlp))
     reply, tools, done, errors = "", [], None, []
-    async for ev in run_agent(req.message, [h.model_dump() for h in req.history], caller.user_id, fast=req.voice, guidance=insight.guidance(),
+    async for ev in respond(req.message, [h.model_dump() for h in req.history], caller.user_id, fast=req.voice, guidance=insight.guidance(),
                                      provider=req.provider or None, summary=req.summary):
         if ev["type"] == "text":
             reply += ev["text"]

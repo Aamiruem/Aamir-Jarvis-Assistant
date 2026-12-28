@@ -30,6 +30,7 @@ _env_seen: tuple = ()
 _KEYS = {
     "ANTHROPIC_API_KEY": "anthropic_api_key", "OPENAI_API_KEY": "openai_api_key",
     "AI_GATEWAY_API_KEY": "ai_gateway_api_key", "AI_GATEWAY_BASE_URL": "ai_gateway_base_url", "AI_GATEWAY_MODEL": "ai_gateway_model",
+    "AI_GATEWAY_BUDGET_MODEL": "ai_gateway_budget_model",
 }
 
 
@@ -70,7 +71,8 @@ def key_of(which: str) -> str | None:
 
 
 def model_of(which: str) -> str:
-    return {"anthropic": settings.claude_model, "gateway": settings.ai_gateway_model, "openai": settings.openai_model}[which]
+    from app.llm.openai_shim import gateway_model
+    return {"anthropic": settings.claude_model, "gateway": gateway_model(), "openai": settings.openai_model}[which]
 
 
 def name_of(which: str) -> str:
@@ -102,7 +104,9 @@ def provider() -> str:
             return wanted
     if (settings.ai_provider or "").lower() == "anthropic" or not have:
         return "anthropic"
-    return next((p for p in have if _known(p) not in CLAUDE_UNUSABLE), have[0])
+    # None usable: name the one that only needs a top-up, not a key that was never valid.
+    return next((p for p in have if _known(p) not in CLAUDE_UNUSABLE),
+                next((p for p in have if _known(p) == "no_credits"), have[0]))
 
 
 @contextmanager
@@ -136,7 +140,7 @@ def make_client(which: str, key: str | None):
         return anthropic.AsyncAnthropic(**({"api_key": key} if key else {}))
     from app.llm.openai_shim import AsyncOpenAIAsClaude
     if which == "gateway":
-        return AsyncOpenAIAsClaude(key, base_url=settings.ai_gateway_base_url, model=settings.ai_gateway_model)
+        return AsyncOpenAIAsClaude(key, base_url=settings.ai_gateway_base_url, model=model_of("gateway"))
     return AsyncOpenAIAsClaude(key)
 
 
@@ -144,7 +148,7 @@ def get_client():
     """The client for the provider in use. All answer client.beta.messages.create / .stream."""
     which = provider()
     key = key_of(which)
-    ident = (which, key, settings.ai_gateway_base_url, settings.ai_gateway_model) if which == "gateway" else (which, key)
+    ident = (which, key, settings.ai_gateway_base_url, model_of("gateway")) if which == "gateway" else (which, key)
     if ident not in _clients:
         for old in [k for k in _clients if k[0] == which]:
             del _clients[old]
@@ -183,11 +187,15 @@ def _status_for(e: Exception) -> str | None:
     if isinstance(e, anthropic.AuthenticationError) or (openai and isinstance(e, openai.AuthenticationError)):
         return "invalid_key"
     text = str(e).lower()
-    if any(t in text for t in ("credit balance", "no credits", "insufficient_quota", "exceeded your current quota", "billing")):
+    if any(t in text for t in ("credit balance", "no credits", "insufficient_quota", "exceeded your current quota", "billing", "insufficient balance", "insufficient_balance", "insufficient funds")):
         return "no_credits"
     if isinstance(e, anthropic.APIConnectionError) or (openai and isinstance(e, openai.APIConnectionError)):
         return "unreachable"
     return None
+
+
+def is_key_error(e: Exception) -> bool:
+    return _status_for(e) == "invalid_key"
 
 
 async def _check(which: str, key: str) -> None:

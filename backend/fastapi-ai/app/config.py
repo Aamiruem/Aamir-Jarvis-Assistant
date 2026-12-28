@@ -1,4 +1,5 @@
 """Central settings, read from environment variables or a .env file (pydantic-settings)."""
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,7 +29,8 @@ class Settings(BaseSettings):
     system_control: bool = True              # open apps/sites, volume, lock... on THIS PC (false on servers)
 
     # Data
-    data_dir: Path = SERVICE_DIR / "data"
+    # On Vercel only /tmp can be written, and it is emptied now and then: set DATABASE_URL there.
+    data_dir: Path = Path("/tmp/azarvis") if os.environ.get("VERCEL") else SERVICE_DIR / "data"
     database_url: str = ""                 # empty -> SQLite file in data_dir
     rag_embedder: str = "tfidf"            # tfidf | sentence-transformers
 
@@ -65,6 +67,7 @@ class Settings(BaseSettings):
     ai_gateway_api_key: str = ""
     ai_gateway_base_url: str = "https://api.cantrustai.xyz/v1"
     ai_gateway_model: str = "anthropic/claude-opus-5.5"
+    ai_gateway_budget_model: str = "anthropic/claude-haiku-5.5"  # answers when the balance can't cover the model above; empty = never
     ai_gateway_name: str = "AI gateway"    # how it is shown in the app
     gemini_api_key: str = ""
     # Optional threat intelligence for Cyber Ops investigations (free tier at virustotal.com). Empty = not used.

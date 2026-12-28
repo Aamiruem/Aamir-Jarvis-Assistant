@@ -104,36 +104,36 @@ export default function RobotLab({ signedIn = false }) {
   const status = state.busy ? 'Moving to the right place…' : state.patrol ? (state.patrol === 'run' ? 'Running' : 'Walking') : state.running ? `${state.label || 'Idle'}${state.sitting ? ' · sitting' : ''}` : 'Paused (still breathing)';
 
   return (
-    <div className="lab">
-      <header className="lab-head">
+    <div className="rlab">
+      <header className="rlab-head">
         <div>
-          <span className="lab-kicker"><Icon name="cpu" size="0.95em" /> 3D Robot Lab · live in your browser</span>
-          <h1>Azarvis, the robot <span className="lab-grad">at work</span></h1>
+          <span className="rlab-kicker"><Icon name="cpu" size="0.95em" /> 3D Robot Lab · live in your browser</span>
+          <h1>Azarvis, the robot <span className="rlab-grad">at work</span></h1>
           <p>Coding, reading, teaching, speaking, research and more: pick a mode, move it around, or talk to it. Drag to look around the lab; scroll to zoom.</p>
         </div>
-        <div className={`lab-status ${state.running ? 'on' : ''}`} role="status">
+        <div className={`rlab-status ${state.running ? 'on' : ''}`} role="status">
           <i /> {status}{state.auto && <b>AUTO</b>}
         </div>
       </header>
 
-      <div className="lab-grid">
-        <div className="lab-stage" ref={stage} aria-label="The Azarvis robot in its 3D lab">
+      <div className="rlab-grid">
+        <div className="rlab-stage" ref={stage} aria-label="The Azarvis robot in its 3D lab">
           {failed && (
-            <div className="lab-failed">
+            <div className="rlab-failed">
               <Icon name="alert" size="1.4em" />
               <p>The 3D lab needs WebGL, which this browser or device has turned off. {failed}</p>
             </div>
           )}
         </div>
 
-        <aside className="lab-panel">
+        <aside className="rlab-panel">
           <section>
             <h2><Icon name="target" size="1em" /> Control</h2>
-            <div className="lab-row">
-              <button type="button" className={`lab-btn lab-btn--main ${state.running ? '' : 'on'}`} onClick={() => run({ type: state.running ? 'stop' : 'start' })}>
+            <div className="rlab-row">
+              <button type="button" className={`rlab-btn rlab-btn--main ${state.running ? '' : 'on'}`} onClick={() => run({ type: state.running ? 'stop' : 'start' })}>
                 <Icon name={state.running ? 'stop' : 'play'} size="1em" /> {state.running ? 'Stop' : 'Start'}
               </button>
-              <button type="button" className={`lab-btn lab-btn--main ${state.auto ? 'on' : ''}`} onClick={() => run({ type: 'auto' })} aria-pressed={state.auto}>
+              <button type="button" className={`rlab-btn rlab-btn--main ${state.auto ? 'on' : ''}`} onClick={() => run({ type: 'auto' })} aria-pressed={state.auto}>
                 <Icon name="refresh" size="1em" /> Auto mode
               </button>
             </div>
@@ -141,9 +141,9 @@ export default function RobotLab({ signedIn = false }) {
 
           <section>
             <h2><Icon name="sparkles" size="1em" /> Modes</h2>
-            <div className="lab-chips">
+            <div className="rlab-chips">
               {MODES.map((id) => (
-                <button key={id} type="button" className={`lab-btn ${state.activity === id ? 'on' : ''}`} onClick={() => run({ type: 'activity', activity: id })} aria-pressed={state.activity === id}>
+                <button key={id} type="button" className={`rlab-btn ${state.activity === id ? 'on' : ''}`} onClick={() => run({ type: 'activity', activity: id })} aria-pressed={state.activity === id}>
                   <Icon name={ACTIVITIES[id].icon} size="1em" /> {ACTIVITIES[id].label}
                 </button>
               ))}
@@ -152,12 +152,12 @@ export default function RobotLab({ signedIn = false }) {
 
           <section>
             <h2><Icon name="pulse" size="1em" /> Movement</h2>
-            <div className="lab-chips">
+            <div className="rlab-chips">
               {MOVES.map((m) => {
                 const action = m.action || { type: m.id };
                 const on = (m.id === 'walk' || m.id === 'run') && state.patrol === m.id;
                 return (
-                  <button key={m.id} type="button" className={`lab-btn ${on ? 'on' : ''} ${m.id === 'rotate-r' ? 'flip' : ''}`} onClick={() => run(action)}>
+                  <button key={m.id} type="button" className={`rlab-btn ${on ? 'on' : ''} ${m.id === 'rotate-r' ? 'flip' : ''}`} onClick={() => run(action)}>
                     <Icon name={m.icon} size="1em" /> {m.label}
                   </button>
                 );
@@ -165,23 +165,23 @@ export default function RobotLab({ signedIn = false }) {
             </div>
           </section>
 
-          <section className="lab-talk">
+          <section className="rlab-talk">
             <h2><Icon name="chat" size="1em" /> Talk to it</h2>
-            <div className="lab-log" aria-live="polite">
-              {log.map((m, i) => <p key={i} className={`lab-msg lab-msg--${m.who}`}>{m.text}</p>)}
-              {listen.listening && <p className="lab-msg lab-msg--you lab-msg--live">{listen.transcript || 'Listening…'}</p>}
+            <div className="rlab-log" aria-live="polite">
+              {log.map((m, i) => <p key={i} className={`rlab-msg rlab-msg--${m.who}`}>{m.text}</p>)}
+              {listen.listening && <p className="rlab-msg rlab-msg--you rlab-msg--live">{listen.transcript || 'Listening…'}</p>}
             </div>
-            <form className="lab-form" onSubmit={submit}>
+            <form className="rlab-form" onSubmit={submit}>
               <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="“Sit down”, “start teaching”, or ask anything" aria-label="Command or question for the robot" />
               {listen.supported && (
-                <button type="button" className={`lab-mic ${listen.listening ? 'on' : ''}`} onClick={() => (listen.listening ? listen.stop() : listen.start())} aria-label={listen.listening ? 'Stop listening' : 'Speak a command'}>
+                <button type="button" className={`rlab-mic ${listen.listening ? 'on' : ''}`} onClick={() => (listen.listening ? listen.stop() : listen.start())} aria-label={listen.listening ? 'Stop listening' : 'Speak a command'}>
                   <Icon name="mic" size="1.1em" />
                 </button>
               )}
-              <button type="submit" className="lab-send" aria-label="Send"><Icon name="send" size="1.05em" /></button>
+              <button type="submit" className="rlab-send" aria-label="Send"><Icon name="send" size="1.05em" /></button>
             </form>
-            {listen.error && <p className="lab-note">{listen.error}</p>}
-            <p className="lab-note">{signedIn ? 'Questions are answered by your Azarvis AI (the same as Chat); commands move the robot.' : "Voice uses your browser's speech recognition and voice. Answers here come from the website's built-in assistant; sign in for full AI answers."}</p>
+            {listen.error && <p className="rlab-note">{listen.error}</p>}
+            <p className="rlab-note">{signedIn ? 'Questions are answered by your Azarvis AI (the same as Chat); commands move the robot.' : "Voice uses your browser's speech recognition and voice. Answers here come from the website's built-in assistant; sign in for full AI answers."}</p>
           </section>
         </aside>
       </div>

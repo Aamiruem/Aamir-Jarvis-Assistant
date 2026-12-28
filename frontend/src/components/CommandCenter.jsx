@@ -6,7 +6,7 @@ import { useLanguage } from '../useLanguage.js';
 import './CommandCenter.css';
 import CoreOrb from './CoreOrb.jsx';
 
-// The Jarvis Command Center: one live screen for the AI core, agents, schedule, PC health and
+// The Azarvis Command Center: one live screen for the AI core, agents, schedule, PC health and
 // providers. Everything comes from GET /api/ai/command-center (backend routers/command_center.py),
 // refreshed every few seconds while the tab is visible. Nothing here is mock data: an empty
 // schedule says so, a provider without a key says "Not linked".
@@ -83,12 +83,12 @@ function Ring({ label, value, detail }) {
   const c = 2 * Math.PI * r;
   const tone = v == null ? 'muted' : v >= 90 ? 'bad' : v >= 75 ? 'warn' : 'ok';
   return (
-    <div className={`cc-ring tone-${tone}`}>
+    <div className={`jc-ring tone-${tone}`}>
       <svg viewBox="0 0 84 84" role="img" aria-label={`${label} ${v == null ? 'unavailable' : `${v}%`}`}>
-        <circle cx="42" cy="42" r={r} className="cc-ring-track" />
-        <circle cx="42" cy="42" r={r} className="cc-ring-value" strokeDasharray={c} strokeDashoffset={v == null ? c : c * (1 - v / 100)} />
-        <text x="42" y="38" textAnchor="middle" className="cc-ring-label">{label}</text>
-        <text x="42" y="54" textAnchor="middle" className="cc-ring-num">{v == null ? '—' : `${v}%`}</text>
+        <circle cx="42" cy="42" r={r} className="jc-ring-track" />
+        <circle cx="42" cy="42" r={r} className="jc-ring-value" strokeDasharray={c} strokeDashoffset={v == null ? c : c * (1 - v / 100)} />
+        <text x="42" y="38" textAnchor="middle" className="jc-ring-label">{label}</text>
+        <text x="42" y="54" textAnchor="middle" className="jc-ring-num">{v == null ? '—' : `${v}%`}</text>
       </svg>
       {detail && <small>{detail}</small>}
     </div>
@@ -97,8 +97,8 @@ function Ring({ label, value, detail }) {
 
 function Panel({ title, action, children, className = '' }) {
   return (
-    <section className={`cc-panel ${className}`}>
-      <header className="cc-panel-head">
+    <section className={`jc-panel ${className}`}>
+      <header className="jc-panel-head">
         <h2>{title}</h2>
         {action}
       </header>
@@ -120,7 +120,7 @@ const agoLabel = (iso, now) => {
   return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
 
-/** A small constellation with one star per memory (up to 16): a picture of what Jarvis knows. */
+/** A small constellation with one star per memory (up to 16): a picture of what Azarvis knows. */
 function MemoryMap({ count }) {
   const stars = useMemo(() => {
     const n = Math.min(16, count);
@@ -128,9 +128,9 @@ function MemoryMap({ count }) {
     const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
     return Array.from({ length: n }, (_, i) => [12 + ((i * 37) % 76) + rand() * 8, 14 + rand() * 62]);
   }, [count]);
-  if (!stars.length) return <p className="cc-empty">No memories yet. Tell Jarvis “remember that…”.</p>;
+  if (!stars.length) return <p className="jc-empty">No memories yet. Tell Azarvis “remember that…”.</p>;
   return (
-    <svg className="cc-memmap" viewBox="0 0 100 90" aria-hidden="true">
+    <svg className="jc-memmap" viewBox="0 0 100 90" aria-hidden="true">
       {stars.slice(1).map(([x, y], i) => <line key={`l${i}`} x1={stars[i][0]} y1={stars[i][1]} x2={x} y2={y} />)}
       {stars.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 4 === 0 ? 1.8 : 1.1} />)}
     </svg>
@@ -145,18 +145,18 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
 
   if (!data) {
     return (
-      <div className="cc cc-loading">
+      <div className="jc jc-loading">
         {error ? (
-          <div className="cc-panel cc-error" role="alert">
+          <div className="jc-panel jc-error" role="alert">
             <Icon name="alert" />
             <div>
               <strong>The Command Center can't reach the AI service.</strong>
               <p>{error}{onThisPc && !/npm run dev/.test(error || '') ? ' Start Azarvis on this PC (npm run dev), then try again.' : ''}</p>
             </div>
-            <button type="button" className="cc-btn" onClick={retry}><Icon name="refresh" size="1em" /> Retry</button>
+            <button type="button" className="jc-btn" onClick={retry}><Icon name="refresh" size="1em" /> Retry</button>
           </div>
         ) : (
-          <div className="cc-boot"><span className="cc-boot-dot" /> Bringing systems online…</div>
+          <div className="jc-boot"><span className="jc-boot-dot" /> Bringing systems online…</div>
         )}
       </div>
     );
@@ -177,29 +177,29 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
   ];
 
   return (
-    <div className={`cc level-${status.level}`}>
-      <div className="cc-top">
-        <div className={`cc-status tone-${status.level}`} title={status.reasons.join(' · ') || 'All systems normal'}>
+    <div className={`jc level-${status.level}`}>
+      <div className="jc-top">
+        <div className={`jc-status tone-${status.level}`} title={status.reasons.join(' · ') || 'All systems normal'}>
           <span>System status</span>
-          <b><i className="cc-dot" /> {STATUS_LABEL[status.level]}</b>
+          <b><i className="jc-dot" /> {STATUS_LABEL[status.level]}</b>
           {status.reasons.length > 0 && <em>{status.reasons.join(' · ')}</em>}
         </div>
-        <div className="cc-clock" aria-live="off">
+        <div className="jc-clock" aria-live="off">
           <small>{now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small>
           <strong>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong>
         </div>
-        <button type="button" className="cc-search" onClick={onOpenPalette}>
+        <button type="button" className="jc-search" onClick={onOpenPalette}>
           <Icon name="search" size="1em" /> <span>Search or run a command…</span> <kbd>Ctrl K</kbd>
         </button>
       </div>
 
-      <div className="cc-grid">
-        <Panel title="AI core overview" className="cc-core">
-          <ul className="cc-core-list">
+      <div className="jc-grid">
+        <Panel title="AI core overview" className="jc-core">
+          <ul className="jc-core-list">
             {coreRows.map((r) => (
               <li key={r.label}>
                 <button type="button" onClick={() => go(r.tab)} disabled={!r.tab}>
-                  <span className={`cc-chip tone-${r.tone}`}><Icon name={r.icon} size="1.05em" /></span>
+                  <span className={`jc-chip tone-${r.tone}`}><Icon name={r.icon} size="1.05em" /></span>
                   <span><strong>{r.label}</strong><small className={`tone-text-${r.tone}`}>{r.value}</small></span>
                 </button>
               </li>
@@ -207,24 +207,24 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
           </ul>
         </Panel>
 
-        <section className="cc-orb" aria-label={`Jarvis AI core, status ${STATUS_LABEL[status.level]}`}>
+        <section className="jc-orb" aria-label={`Azarvis AI core, status ${STATUS_LABEL[status.level]}`}>
           <CoreOrb level={status.level} />
-          <div className="cc-orb-text">
-            <h1>JARVIS</h1>
+          <div className="jc-orb-text">
+            <h1>AZARVIS</h1>
             <span>AI CORE</span>
             <small>{core.model}</small>
           </div>
         </section>
 
-        <Panel title="Live intelligence feed" className="cc-feed" action={<span className="cc-live"><i className="cc-dot" /> Live</span>}>
+        <Panel title="Live intelligence feed" className="jc-feed" action={<span className="jc-live"><i className="jc-dot" /> Live</span>}>
           {feed.length === 0 ? (
-            <p className="cc-empty">Nothing needs you right now.</p>
+            <p className="jc-empty">Nothing needs you right now.</p>
           ) : (
-            <ul className="cc-feed-list">
+            <ul className="jc-feed-list">
               {feed.map((f, i) => (
                 <li key={`${f.title}-${i}`} className={`lvl-${f.level}`}>
                   <button type="button" onClick={() => go(f.action)}>
-                    <span className="cc-chip"><Icon name={f.level === 'warn' ? 'alert' : f.level === 'tip' ? 'sparkles' : f.level === 'live' ? 'pulse' : 'bell'} size="1em" /></span>
+                    <span className="jc-chip"><Icon name={f.level === 'warn' ? 'alert' : f.level === 'tip' ? 'sparkles' : f.level === 'live' ? 'pulse' : 'bell'} size="1em" /></span>
                     <span className="grow"><strong>{f.title}</strong>{f.body && <small>{f.body}</small>}</span>
                     <em>{f.level}</em>
                   </button>
@@ -234,17 +234,17 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
           )}
         </Panel>
 
-        <Panel title="Active agents" className="cc-agents" action={<button type="button" className="cc-link" onClick={() => go('studio')}>Agent Studio ›</button>}>
-          <div className="cc-agent-grid">
+        <Panel title="Active agents" className="jc-agents" action={<button type="button" className="jc-link" onClick={() => go('studio')}>Agent Studio ›</button>}>
+          <div className="jc-agent-grid">
             {agents.map((a) => (
-              <div key={a.id} className={`cc-agent state-${a.state}`} title={a.does}>
-                <span className="cc-chip"><Icon name={a.icon} size="1.05em" /></span>
+              <div key={a.id} className={`jc-agent state-${a.state}`} title={a.does}>
+                <span className="jc-chip"><Icon name={a.icon} size="1.05em" /></span>
                 <div className="grow">
                   <strong>{a.name}</strong>
-                  <small><i className="cc-dot" /> {a.state === 'active' ? 'Active' : a.state === 'off' ? 'Off on this host' : 'Ready'}</small>
-                  <small className="cc-agent-meta">{a.uses_24h ? `${a.uses_24h} action${a.uses_24h > 1 ? 's' : ''} · ${agoLabel(a.last_used, now)}` : 'No actions in 24 h'}</small>
+                  <small><i className="jc-dot" /> {a.state === 'active' ? 'Active' : a.state === 'off' ? 'Off on this host' : 'Ready'}</small>
+                  <small className="jc-agent-meta">{a.uses_24h ? `${a.uses_24h} action${a.uses_24h > 1 ? 's' : ''} · ${agoLabel(a.last_used, now)}` : 'No actions in 24 h'}</small>
                 </div>
-                <span className="cc-wave" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</span>
+                <span className="jc-wave" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</span>
               </div>
             ))}
           </div>
@@ -252,9 +252,9 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
 
         <Panel
           title={timelineView === 'today' ? 'Mission timeline' : 'Recent commands'}
-          className="cc-timeline"
+          className="jc-timeline"
           action={(
-            <div className="cc-seg" role="tablist" aria-label="Timeline view">
+            <div className="jc-seg" role="tablist" aria-label="Timeline view">
               <button type="button" role="tab" aria-selected={timelineView === 'today'} onClick={() => setTimelineView('today')}>Today</button>
               <button type="button" role="tab" aria-selected={timelineView === 'recent'} onClick={() => setTimelineView('recent')}>Recent</button>
             </div>
@@ -262,9 +262,9 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
         >
           {timelineView === 'today' ? (
             timeline.length === 0 ? (
-              <p className="cc-empty">No timed tasks today. <button type="button" className="cc-link" onClick={() => onAsk?.('Remind me to ', false)}>Add a reminder</button></p>
+              <p className="jc-empty">No timed tasks today. <button type="button" className="jc-link" onClick={() => onAsk?.('Remind me to ', false)}>Add a reminder</button></p>
             ) : (
-              <ol className="cc-tl">
+              <ol className="jc-tl">
                 {timeline.map((t) => {
                   const label = untilLabel(t.remind_at, t.done, now);
                   return (
@@ -278,9 +278,9 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
               </ol>
             )
           ) : recent.length === 0 ? (
-            <p className="cc-empty">No requests yet. Ask Jarvis anything.</p>
+            <p className="jc-empty">No requests yet. Ask Azarvis anything.</p>
           ) : (
-            <ol className="cc-tl cc-recent">
+            <ol className="jc-tl jc-recent">
               {recent.map((r, i) => (
                 <li key={`${r.at}-${i}`}>
                   <time>{agoLabel(r.at, now)}</time>
@@ -290,13 +290,13 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
               ))}
             </ol>
           )}
-          <button type="button" className="cc-link cc-foot" onClick={() => go('tasks')}>
+          <button type="button" className="jc-link jc-foot" onClick={() => go('tasks')}>
             {data.open_tasks} open task{data.open_tasks === 1 ? '' : 's'}{data.overdue_count ? ` · ${data.overdue_count} overdue` : ''} ›
           </button>
         </Panel>
 
-        <Panel title="Quick commands" className="cc-quick">
-          <div className="cc-quick-list">
+        <Panel title="Quick commands" className="jc-quick">
+          <div className="jc-quick-list">
             {QUICK.map((q) => (
               <button key={q.label} type="button" title={q.hint} onClick={() => (q.voice ? onStartSession?.() : q.tab ? go(q.tab) : onAsk?.(q.ask, q.send))}>
                 <Icon name={q.icon} size="1em" /> <span><b>{q.label}</b><small>{q.hint}</small></span>
@@ -305,20 +305,20 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
           </div>
         </Panel>
 
-        <Panel title="System monitor" className="cc-monitor" action={<button type="button" className="cc-link" onClick={() => go('device')}>Device ›</button>}>
+        <Panel title="System monitor" className="jc-monitor" action={<button type="button" className="jc-link" onClick={() => go('device')}>Device ›</button>}>
           {device ? (
-            <div className="cc-rings">
+            <div className="jc-rings">
               <Ring label="CPU" value={device.cpu.percent} detail={device.cpu.threads ? `${device.cpu.threads} threads` : null} />
               <Ring label="RAM" value={device.memory.percent} detail={`${device.memory.used_gb} / ${device.memory.total_gb} GB`} />
               <Ring label="Disk" value={device.disk.percent} detail={`${device.disk.free_gb} GB free`} />
             </div>
           ) : (
-            <p className="cc-empty">PC readings need Azarvis running on this computer (they can't come from a cloud server).</p>
+            <p className="jc-empty">PC readings need Azarvis running on this computer (they can't come from a cloud server).</p>
           )}
         </Panel>
 
-        <Panel title="Memory insights" className="cc-memory" action={<button type="button" className="cc-link" onClick={() => go('memory')}>Memory ›</button>}>
-          <div className="cc-mem">
+        <Panel title="Memory insights" className="jc-memory" action={<button type="button" className="jc-link" onClick={() => go('memory')}>Memory ›</button>}>
+          <div className="jc-mem">
             <MemoryMap count={memory.memories} />
             <dl>
               <div><dt>Memories</dt><dd>{memory.memories.toLocaleString()}</dd></div>
@@ -329,11 +329,11 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
           </div>
         </Panel>
 
-        <Panel title="LLM & tools status" className="cc-llm" action={<span className="cc-count">{linkedCount} connected</span>}>
-          <div className="cc-prov-grid">
+        <Panel title="LLM & tools status" className="jc-llm" action={<span className="jc-count">{linkedCount} connected</span>}>
+          <div className="jc-prov-grid">
             {providers.map((p) => (
-              <div key={p.id} className={`cc-prov tone-${PROVIDER_TONE[p.state] || 'muted'}`} title={p.detail}>
-                <i className="cc-dot" />
+              <div key={p.id} className={`jc-prov tone-${PROVIDER_TONE[p.state] || 'muted'}`} title={p.detail}>
+                <i className="jc-dot" />
                 <span><strong>{p.name}</strong><small>{p.detail}</small></span>
               </div>
             ))}
@@ -341,20 +341,20 @@ export default function CommandCenter({ onOpenTab, onAsk, onStartSession, onOpen
         </Panel>
       </div>
 
-      <footer className="cc-bar">
-        <div className="cc-bar-stats">
+      <footer className="jc-bar">
+        <div className="jc-bar-stats">
           <span><Icon name="wifi" size="1em" /> <small>Network</small> {net ? (net.online ? `${net.type === 'ethernet' ? 'Wired' : 'Wi-Fi'}${net.speed_mbps ? ` · ${net.speed_mbps} Mbps` : ''}` : 'Offline') : '—'}</span>
           {device?.battery && <span><Icon name="zap" size="1em" /> <small>Battery</small> {device.battery.percent}%{device.battery.plugged ? ' · charging' : ''}</span>}
           {device && <span><Icon name="clock" size="1em" /> <small>Uptime</small> {device.uptime_hours} h</span>}
         </div>
-        <button type="button" className="cc-talk" onClick={() => onStartSession?.()}>
-          <span className="cc-talk-wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</span>
-          <span><strong>Talk to Jarvis</strong><small>Hands-free · {languageLabel(lang)}</small></span>
-          <span className="cc-talk-wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ '--i': 8 - i }} />)}</span>
+        <button type="button" className="jc-talk" onClick={() => onStartSession?.()}>
+          <span className="jc-talk-wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</span>
+          <span><strong>Talk to Azarvis</strong><small>Hands-free · {languageLabel(lang)}</small></span>
+          <span className="jc-talk-wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ '--i': 8 - i }} />)}</span>
         </button>
-        <div className="cc-bar-end">
-          <small className="cc-updated">{updated ? `Updated ${Math.max(0, Math.round((now - updated) / 1000))}s ago` : ''}{error ? ' · reconnecting…' : ''}</small>
-          <button type="button" className="cc-btn" onClick={() => onAsk?.(BRIEFING, true)}><Icon name="briefcase" size="1em" /> Executive briefing</button>
+        <div className="jc-bar-end">
+          <small className="jc-updated">{updated ? `Updated ${Math.max(0, Math.round((now - updated) / 1000))}s ago` : ''}{error ? ' · reconnecting…' : ''}</small>
+          <button type="button" className="jc-btn" onClick={() => onAsk?.(BRIEFING, true)}><Icon name="briefcase" size="1em" /> Executive briefing</button>
         </div>
       </footer>
     </div>

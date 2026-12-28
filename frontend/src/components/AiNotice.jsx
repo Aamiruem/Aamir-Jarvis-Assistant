@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { toast } from '../ui.jsx';
+import AiKeyForm from './AiKeyForm.jsx';
 
 // What /api/health's "claude" field (or a down AI service) means for the user, in plain words.
 // Quick commands (open apps and sites, volume, screenshots) keep working in every case.
@@ -21,6 +24,7 @@ export const AI_PROBLEMS = {
   no_credits: {
     title: 'Your AI account is out of credits',
     body: 'Add credits to the account whose key Azarvis uses (console.anthropic.com for Claude, platform.openai.com → Billing for OpenAI, or the site of your AI gateway) and AI answers come back right away. Quick commands still work.',
+    otherKey: true,
   },
   unreachable: {
     title: "Can't reach the AI right now",
@@ -53,8 +57,13 @@ const copy = (text) =>
   navigator.clipboard.writeText(text).then(() => toast(`Copied: ${text}`), () => toast("Couldn't copy", 'error'));
 
 /** A calm, actionable card: what is wrong, what still works, and how to fix it. */
-export function AiNotice({ problem, onDismiss, className = '' }) {
+export function AiNotice({ problem, onDismiss, onFixed, className = '' }) {
   const p = AI_PROBLEMS[problem];
+  const wantsKey = Boolean(p?.fixKey || p?.otherKey);
+  const [canSet, setCanSet] = useState(false); // on the PC Azarvis runs on, the key can be pasted right here
+  useEffect(() => {
+    if (wantsKey) api.health().then((h) => setCanSet(Boolean(h?.canSetKey))).catch(() => {});
+  }, [wantsKey]);
   if (!p) return null;
   return (
     <div className={`notice setup ${className}`} role="status">
@@ -62,7 +71,8 @@ export function AiNotice({ problem, onDismiss, className = '' }) {
       <div className="notice-body">
         <strong>{p.title}</strong>
         <p>{p.body}</p>
-        {p.fixKey && (
+        {canSet && wantsKey && <AiKeyForm onConnected={onFixed} />}
+        {p.fixKey && !canSet && (
           <ol className="notice-steps">
             <li>
               Create a key at{' '}

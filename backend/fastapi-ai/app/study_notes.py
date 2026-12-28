@@ -10,7 +10,7 @@ and the notes say so.
 import anthropic
 
 from app.config import settings
-from app.llm.claude import _current_key, base_params, key_of, name_of, provider
+from app.llm.claude import _current_key, base_params, key_of, model_of, name_of, provider
 
 MAX_TOKENS = 32_000
 
@@ -168,7 +168,7 @@ def _generate_openai(topic: str, lecture: dict | None, context: str, progress) -
         progress(f"Writing… {written:,} characters so far", min(95, 3 + written // 900))
 
     try:
-        extra = {"base_url": settings.ai_gateway_base_url, "model": settings.ai_gateway_model} if which == "gateway" else {}
+        extra = {"base_url": settings.ai_gateway_base_url, "model": model_of("gateway")} if which == "gateway" else {}
         final = stream_text_sync(key_of(which), MASTER_PROMPT, request_text(topic, lecture, context), MAX_TOKENS, on_text, **extra)
     except openai.AuthenticationError:
         raise ValueError(f"Your {name_of(which)} API key was rejected. Run \"npm run set-key\" with a new key.")

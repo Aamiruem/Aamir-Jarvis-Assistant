@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, auth, onSessionExpired } from './api.js';
 import { sessionPlan } from './session.js';
 import { useRoomWatch } from './useRoomWatch.js';
+import { useAllTools } from './simpleView.js';
 import SiteFooter from './components/SiteFooter.jsx';
 import NotificationBell from './components/NotificationBell.jsx';
 import SystemStatusPill from './components/SystemStatusPill.jsx';
@@ -49,28 +50,42 @@ const writeHint = (on) => {
 if (typeof window !== 'undefined') (readHint() ? loadHome : loadPublic)().catch(() => {});
 const Spinner = () => <div className="center-screen"><div className="orb pulse" /></div>;
 const voiceSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-const VisionPanel = lazy(() => import('./components/VisionPanel.jsx'));
-const KnowledgePanel = lazy(() => import('./components/KnowledgePanel.jsx')); // kept for easy restore; the 'knowledge' tab now shows the Voice Agent
-const VoiceAgent = lazy(() => import('./components/VoiceAgent.jsx'));
-const TasksPanel = lazy(() => import('./components/TasksPanel.jsx'));
-const MemoryPanel = lazy(() => import('./components/MemoryPanel.jsx'));
-const ContactsPanel = lazy(() => import('./components/ContactsPanel.jsx'));
-const AccountPanel = lazy(() => import('./components/AccountPanel.jsx'));
-const AdminPanel = lazy(() => import('./components/AdminPanel.jsx'));
-const AutomatePanel = lazy(() => import('./components/AutomatePanel.jsx'));
-const MlLabPanel = lazy(() => import('./components/MlLabPanel.jsx'));
-const NotesPanel = lazy(() => import('./components/NotesPanel.jsx'));
-const DevicePanel = lazy(() => import('./components/DevicePanel.jsx'));
-const StudioPanel = lazy(() => import('./components/StudioPanel.jsx'));
-const GamesPanel = lazy(() => import('./components/GamesPanel.jsx'));
-const CommandCenter = lazy(() => import('./components/CommandCenter.jsx'));
-const SecurityCenter = lazy(() => import('./components/SecurityCenter.jsx'));
-const OpsCenter = lazy(() => import('./components/OpsCenter.jsx'));
-const Bookings = lazy(() => import('./components/Bookings.jsx'));
-const ProjectHQ = lazy(() => import('./components/ProjectHQ.jsx'));
-const CameraLab = lazy(() => import('./components/CameraLab.jsx'));
-const RobotLab = lazy(() => import('./robotLab/RobotLab.jsx'));
-const AgentsPanel = lazy(() => import('./components/AgentsPanel.jsx'));
+// Every screen is its own small download. preloadScreens() fetches them one by one while the app is
+// idle, so opening a tool is instant; on a data-saver connection each loads when it is opened.
+const screens = [];
+function screen(load) {
+  screens.push(load);
+  return lazy(load);
+}
+const whenIdle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
+function preloadScreens() {
+  if (navigator.connection?.saveData) return;
+  const queue = [...screens];
+  const next = () => queue.length && queue.shift()().catch(() => {}).then(() => whenIdle(next));
+  next();
+}
+const VisionPanel = screen(() => import('./components/VisionPanel.jsx'));
+const KnowledgePanel = screen(() => import('./components/KnowledgePanel.jsx')); // kept for easy restore; the 'knowledge' tab now shows the Voice Agent
+const VoiceAgent = screen(() => import('./components/VoiceAgent.jsx'));
+const TasksPanel = screen(() => import('./components/TasksPanel.jsx'));
+const MemoryPanel = screen(() => import('./components/MemoryPanel.jsx'));
+const ContactsPanel = screen(() => import('./components/ContactsPanel.jsx'));
+const AccountPanel = screen(() => import('./components/AccountPanel.jsx'));
+const AdminPanel = screen(() => import('./components/AdminPanel.jsx'));
+const AutomatePanel = screen(() => import('./components/AutomatePanel.jsx'));
+const MlLabPanel = screen(() => import('./components/MlLabPanel.jsx'));
+const NotesPanel = screen(() => import('./components/NotesPanel.jsx'));
+const DevicePanel = screen(() => import('./components/DevicePanel.jsx'));
+const StudioPanel = screen(() => import('./components/StudioPanel.jsx'));
+const GamesPanel = screen(() => import('./components/GamesPanel.jsx'));
+const CommandCenter = screen(() => import('./components/CommandCenter.jsx'));
+const SecurityCenter = screen(() => import('./components/SecurityCenter.jsx'));
+const OpsCenter = screen(() => import('./components/OpsCenter.jsx'));
+const Bookings = screen(() => import('./components/Bookings.jsx'));
+const ProjectHQ = screen(() => import('./components/ProjectHQ.jsx'));
+const CameraLab = screen(() => import('./components/CameraLab.jsx'));
+const RobotLab = screen(() => import('./robotLab/RobotLab.jsx'));
+const AgentsPanel = screen(() => import('./components/AgentsPanel.jsx'));
 
 // Each tab has its own color (--hue), used for its icon in the top bar and the sidebar.
 const TABS = [
@@ -103,24 +118,17 @@ TABS.splice(2, 0, { id: 'ops', label: 'Cyber Ops', icon: 'radar', hue: 172, isNe
 TABS.splice(3, 0, { id: 'bookings', label: 'Bookings', icon: 'plane', hue: 245, isNew: true });
 // Project HQ (health of all the user's live projects); no Alt shortcut.
 TABS.splice(4, 0, { id: 'hq', label: 'Project HQ', icon: 'chart', hue: 150, isNew: true });
-// The sidebar, in groups by what you do there (Account is in the menu at its bottom).
-const NAV_GROUPS = [
-  ['Overview', ['home', 'command', 'hq', 'ops', 'bookings', 'chat']],
-  ['Work', ['tasks', 'notes', 'memory', 'files', 'contacts']],
-  ['Create & automate', ['agents', 'automate', 'studio', 'mllab']],
-  ['AI tools', ['robot', 'vision', 'camera', 'knowledge', 'games']],
-  ['System', ['device', 'security', 'account', 'admin']],
-];
-// One distinct colour per sidebar icon (hue, 0-360), so each screen is easy to spot.
+// The sidebar: the everyday screens. The rest sit under "More tools" (Settings can hide them).
+const MAIN_TABS = ['home', 'chat', 'agents', 'tasks', 'notes', 'memory', 'files', 'contacts', 'vision', 'hq', 'account', 'admin'];
+const MORE_TABS = ['command', 'automate', 'studio', 'bookings', 'ops', 'mllab', 'knowledge', 'camera', 'robot', 'games', 'device', 'security'];
+// One distinct color per sidebar icon (hue, 0-360), so each screen is easy to spot.
 const NAV_HUES = {
   home: 212, command: 190, chat: 172, tasks: 36, notes: 48, memory: 330, contacts: 282, automate: 300,
   studio: 88, mllab: 150, vision: 262, camera: 196, knowledge: 18, games: 318, device: 222, security: 142, admin: 0,
   agents: 186, files: 40, account: 228, robot: 205, ops: 168, bookings: 245, hq: 150,
 };
-// Only the newest screens carry a "New" tag, so it still means something.
-const NEWEST = new Set(['hq', 'bookings', 'ops']);
 // The sidebar's name for a screen when it differs from the tab's own label.
-const NAV_LABELS = { account: 'Settings' };
+const NAV_LABELS = { account: 'Settings', hq: 'My projects' };
 // The sidebar is the one place to switch screens (Account is the avatar at its bottom).
 const SIDEBAR_TABS = TABS.map((t) => t.id).filter((id) => id !== 'account');
 const SIDEBAR_QUICK_ACTIONS = {
@@ -207,6 +215,13 @@ const readCollapsed = () => {
     return false;
   }
 };
+const readMoreOpen = () => {
+  try {
+    return localStorage.getItem('azarvis.moreTools') !== 'closed';
+  } catch {
+    return true;
+  }
+};
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
 
 const readRoomWatch = () => {
@@ -246,6 +261,8 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(readMoreOpen);
+  const allTools = useAllTools();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteUsed, setPaletteUsed] = useState(false); // the palette's code loads the first time it opens
   useEffect(() => {
@@ -327,8 +344,7 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     refreshConversations();
-    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
-    idle(() => loadChat()); // so the first "Talk to Azarvis" opens instantly
+    whenIdle(() => loadChat().catch(() => {}).then(preloadScreens)); // chat first: "Talk to Azarvis" opens instantly
   }, [user, refreshConversations]);
 
   // Keyboard: Ctrl/⌘+K command palette, Alt+1…9 switch tabs.
@@ -414,7 +430,7 @@ export default function App() {
     ...(installer.installed ? [] : [{ icon: 'download', label: 'Install app', onClick: installApp }]),
     { icon: 'share', label: 'Share Azarvis', onClick: shareJarvis },
     { icon: 'phone', label: 'Azarvis on your phone', onClick: () => go('automate') },
-    ...(isPhone() ? [{ icon: 'eye', label: roomWatchOn ? 'Turn off Room Watch' : 'Turn on Room Watch', onClick: () => setRoomWatchOn((on) => !on) }] : []),
+    ...(isPhone() && (allTools || roomWatchOn) ? [{ icon: 'eye', label: roomWatchOn ? 'Turn off Room Watch' : 'Turn on Room Watch', onClick: () => setRoomWatchOn((on) => !on) }] : []),
     { icon: 'help', label: 'Help & commands', hint: 'Ctrl K', onClick: () => { setPaletteQuery(''); setPaletteOpen(true); } },
     'divider',
     { icon: 'logout', label: 'Sign out', onClick: logout, danger: true },
@@ -426,6 +442,22 @@ export default function App() {
   const openContacts = (q = '') => {
     setContactQuery(q);
     setTab('contacts');
+  };
+  const moreShown = allTools && moreOpen ? MORE_TABS : MORE_TABS.filter((id) => id === tab); // closed: only the screen you are on
+  const toggleMore = () => {
+    setMoreOpen(!moreOpen);
+    try {
+      localStorage.setItem('azarvis.moreTools', moreOpen ? 'closed' : 'open');
+    } catch {}
+  };
+  const navLink = (id) => {
+    const t = tabs.find((x) => x.id === id);
+    return t && (
+      <button key={id} className={`sb-link ${tab === id ? 'active' : ''}`} onClick={() => go(id)} aria-current={tab === id ? 'page' : undefined}>
+        <span className="sb-ico" style={{ '--h': NAV_HUES[id] ?? t.hue }} aria-hidden="true"><Icon name={t.icon} size="1.25em" /></span>
+        <span className="grow">{NAV_LABELS[id] ?? t.label}</span>
+      </button>
+    );
   };
   const toggleMenu = () => (isPhone() ? setMenuOpen((o) => !o) : setCollapsed((c) => !c));
   const openSearch = (q = '') => {
@@ -493,24 +525,19 @@ export default function App() {
           </button>
         </div>
         <nav className="sb-nav" aria-label="Main">
-          {NAV_GROUPS.map(([group, ids]) => {
-            const items = ids.map((id) => tabs.find((t) => t.id === id)).filter(Boolean);
-            if (!items.length) return null;
-            return (
-              <div className="sb-group" key={group}>
-                <h2 className="sb-group-title">{group}</h2>
-                {items.map((t) => (
-                  <button key={t.id} className={`sb-link ${tab === t.id ? 'active' : ''}`} onClick={() => go(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
-                    <span className="sb-ico" style={{ '--h': NAV_HUES[t.id] ?? t.hue }} aria-hidden="true"><Icon name={t.icon} size="1.15em" /></span>
-                    <span className="grow">{NAV_LABELS[t.id] ?? t.label}</span>
-                    {NEWEST.has(t.id) && <span className="sb-new-tag">New</span>}
-                  </button>
-                ))}
-              </div>
-            );
-          })}
+          <div className="sb-group">{MAIN_TABS.map(navLink)}</div>
+          <div className="sb-group">
+            {allTools && (
+              <button type="button" className="sb-more" onClick={toggleMore} aria-expanded={moreOpen} aria-controls="sb-more-tools">
+                <Icon name="dashboard" size="1.15em" />
+                <span className="grow">More tools</span>
+                <Icon name="chevron" size="0.95em" className="sb-more-chev" />
+              </button>
+            )}
+            <div className="sb-group" id="sb-more-tools">{moreShown.map(navLink)}</div>
+          </div>
         </nav>
-        <section className={`sb-quick ${quickActionsOpen ? 'open' : ''}`}>
+        {allTools && <section className={`sb-quick ${quickActionsOpen ? 'open' : ''}`}>
           <button className="sb-quick-toggle" onClick={() => setQuickActionsOpen((open) => !open)} aria-expanded={quickActionsOpen} aria-controls="side-quick-grid" title={`Quick actions for ${currentTab?.label ?? 'this page'}`}>
             <Icon name="zap" size="1em" />
             <span className="grow">Quick actions</span>
@@ -525,7 +552,7 @@ export default function App() {
               ))}
             </div>
           )}
-        </section>
+        </section>}
         <div className="sb-foot">
           <UserMenu user={user} items={userMenuItems} />
         </div>
@@ -543,11 +570,11 @@ export default function App() {
                 <nav className="topbar-crumbs" aria-label="Breadcrumb">
                   <button type="button" onClick={() => go('home')}>Azarvis</button>
                   <Icon name="chevron" size="0.85em" />
-                  <span aria-current="page">{current.label}</span>
+                  <span aria-current="page">{NAV_LABELS[current.id] ?? current.label}</span>
                 </nav>
                 <h1 className="topbar-title" style={{ '--hue': current.hue }}>
                   <span className="side-ico"><Icon name={current.icon} size="1.1em" /></span>
-                  {current.label}
+                  {NAV_LABELS[current.id] ?? current.label}
                 </h1>
               </div>
             ) : null;
@@ -573,9 +600,9 @@ export default function App() {
             />
           </form>
           <button type="button" className="icon-btn topbar-search-btn" onClick={() => openSearch('')} aria-label="Search everything" title="Search everything"><Icon name="search" /></button>
-          <SystemStatusPill onOpen={() => go('command')} />
+          <SystemStatusPill onOpen={() => go('account')} />
           <div className="topbar-tools" role="toolbar" aria-label="Quick actions">
-          <button
+          {(allTools || roomWatchOn) && <button
             className={`icon-btn room-watch ${roomWatchOn ? 'on' : ''}`}
             onClick={() => setRoomWatchOn((on) => !on)}
             aria-pressed={roomWatchOn}
@@ -587,7 +614,7 @@ export default function App() {
             }
           >
             <Icon name="eye" />
-          </button>
+          </button>}
           <ThemeMenu theme={theme} />
           <NotificationBell />
           </div>
@@ -601,6 +628,7 @@ export default function App() {
             {tab === 'home' && (
               <HomePanel
                 user={user}
+                tools={allTools ? MORE_TABS.map((id) => tabs.find((t) => t.id === id)).filter(Boolean) : []}
                 conversations={conversations}
                 onOpenTab={(t) => { if (t === 'chat') setActiveId(null); setTab(t); }}
                 onAsk={ask}
@@ -628,6 +656,7 @@ export default function App() {
                   onNew: newChat,
                 }}
                 conversationId={activeId}
+                onOpenTab={setTab}
                 prompt={prompt}
                 onPromptUsed={() => setPrompt(null)}
                 onConversation={(id) => { setActiveId(id); refreshConversations(); }}
@@ -665,7 +694,7 @@ export default function App() {
         open={paletteOpen}
         initialQuery={paletteQuery}
         onClose={() => setPaletteOpen(false)}
-        tabs={tabs}
+        tabs={tabs.filter((t) => allTools || !MORE_TABS.includes(t.id)).map((t) => ({ ...t, label: NAV_LABELS[t.id] ?? t.label }))}
         conversations={conversations}
         actions={{ openTab: setTab, ask, newChat, startSession, install: installApp, share: shareJarvis, openPortfolio: () => window.open(PORTFOLIO_URL, '_blank', 'noopener,noreferrer'), openNotes: (chapter, heading) => { setNotesTarget({ chapter, heading, at: Date.now() }); setTab('notes'); }, openConversation, openContacts, toggleTheme: () => theme.setChoice(theme.mode === 'dark' ? 'light' : 'dark') }}
       />

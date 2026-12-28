@@ -3,6 +3,7 @@ A small local HTTP server plays the gateway, so the real SDK and the real reques
 import asyncio
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace as NS
 
@@ -11,7 +12,7 @@ import pytest
 from app.agent import agent
 from app.config import settings
 from app.db import sql
-from app.llm import claude
+from app.llm import claude, openai_shim
 
 SCHEMA = {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "string"}}}, "required": ["steps"]}
 
@@ -20,6 +21,7 @@ class Gateway(BaseHTTPRequestHandler):
     seen: list = []
     reply = "Hello from the gateway."
     status = 200
+    balance = None  # credits; like the real gateway, a question to the big model needs about 40
 
     def log_message(self, *a):
         pass
@@ -29,6 +31,10 @@ class Gateway(BaseHTTPRequestHandler):
         Gateway.seen.append({"path": self.path, "auth": self.headers["Authorization"], "body": body})
         if Gateway.status != 200:
             return self._send(Gateway.status, "application/json", json.dumps({"error": {"message": "no"}}))
+        need = 40.18 if "opus" in body["model"] else 0.04
+        if Gateway.balance is not None and need > Gateway.balance:
+            return self._send(402, "application/json", json.dumps({"error": {
+                "message": f"Insufficient balance: need {need:.2f}, have {Gateway.balance}", "type": "insufficient_balance", "code": 402}}))
         if body.get("stream"):
             chunks = [{"choices": [{"index": 0, "delta": {"content": w}, "finish_reason": None}]} for w in Gateway.reply.split(" ")]
             chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
@@ -37,6 +43,9 @@ class Gateway(BaseHTTPRequestHandler):
         msg = {"role": "assistant", "content": Gateway.reply}
         self._send(200, "application/json", json.dumps({"id": "x", "object": "chat.completion", "created": 0, "model": "m",
                                                       "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}]}))
+
+    def do_GET(self):  # like the real gateway: no model list
+        self._send(404, "application/json", '{"error": "Not found"}')
 
     def _send(self, code, kind, text):
         self.send_response(code)
@@ -51,6 +60,8 @@ def gateway(monkeypatch):
     server = HTTPServer(("127.0.0.1", 0), Gateway)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     Gateway.seen, Gateway.reply, Gateway.status = [], "Hello from the gateway.", 200
+    Gateway.balance = None
+    monkeypatch.setattr(openai_shim, "_saving_until", 0.0)
     monkeypatch.setattr(claude, "_refresh_keys", lambda: None)
     for name, value in {"ai_provider": "auto", "anthropic_api_key": None, "openai_api_key": "", "ai_gateway_api_key": "gw-key",
                         "ai_gateway_base_url": f"http://127.0.0.1:{server.server_port}/v1", "ai_gateway_model": "anthropic/claude-opus-5.5"}.items():
@@ -153,6 +164,53 @@ def test_picked_provider_answers_and_an_unknown_one_is_ignored(failing_claude):
     assert [m["id"] for m in claude.available_models()] == ["anthropic", "gateway"]
     with pytest.raises(Exception, match="must not be asked"):
         asyncio.run(_events(provider="nonsense"))  # falls back to automatic, so Claude is first
+
+
+@pytest.mark.parametrize("answer, status", [(400, "ok"), (401, "invalid_key"), (500, "unknown")])
+def test_key_check_works_without_a_model_list(gateway, answer, status):
+    Gateway.status = answer
+    asyncio.run(claude._check("gateway", "gw-key"))
+    assert claude._status[("gateway", "gw-key")]["status"] == status
+    assert Gateway.seen[-1]["body"]["messages"] == []  # costs nothing
+
+
+def test_a_cheaper_model_answers_when_the_balance_is_short(gateway):
+    Gateway.balance = 39.49
+    events = asyncio.run(_events())
+    assert not [e for e in events if e["type"] == "error"]
+    assert [e["model"] for e in events if e["type"] == "provider"] == ["anthropic/claude-opus-5.5", "anthropic/claude-haiku-5.5"]
+    asyncio.run(_events())  # the next question goes straight there
+    assert [s["body"]["model"].split("-")[1] for s in Gateway.seen] == ["opus", "haiku", "haiku"]
+    assert claude.available_models()[0]["model"] == "anthropic/claude-haiku-5.5"
+
+
+def test_one_shot_requests_use_the_cheaper_model_too(gateway):
+    Gateway.balance = 39.49
+    assert asyncio.run(claude.complete("hello")) == "Hello from the gateway."
+
+
+def test_the_cheaper_model_can_be_turned_off(gateway, monkeypatch):
+    monkeypatch.setattr(settings, "ai_gateway_budget_model", "")
+    Gateway.balance = 39.49
+    with pytest.raises(Exception, match="Insufficient balance"):
+        asyncio.run(claude.complete("hello"))
+    assert len(Gateway.seen) == 1
+
+
+def test_an_empty_balance_is_explained_and_shown(gateway):
+    Gateway.balance = 0.01
+    with pytest.raises(Exception) as e:
+        asyncio.run(claude.complete("hi"))
+    assert "out of credits" in claude.friendly_error(e.value)
+    assert claude._status[("gateway", "gw-key")]["status"] == "no_credits"
+    assert len(Gateway.seen) == 2
+
+
+def test_out_of_credits_beats_a_rejected_backup_key(gateway, monkeypatch):
+    monkeypatch.setattr(settings, "openai_api_key", "sk-old")
+    claude._status[("gateway", "gw-key")] = {"status": "no_credits", "at": time.monotonic()}
+    claude._status[("openai", "sk-old")] = {"status": "invalid_key", "at": time.monotonic()}
+    assert claude.provider() == "gateway" and claude.key_status() == "no_credits"
 
 
 def test_rejected_gateway_key_is_explained(gateway):

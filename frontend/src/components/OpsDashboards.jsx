@@ -119,11 +119,11 @@ const MOODS = {
   offline: 'Offline',
 };
 
-/** JARVIS: a robot on a holographic core. Its face follows what the system is really doing. */
+/** AZARVIS: a robot on a holographic core. Its face follows what the system is really doing. */
 export function RobotCore({ mood = 'idle', caption }) {
   return (
     <div className={`od-robot m-${mood}`} title={caption || MOODS[mood]}>
-      <svg viewBox="0 0 120 120" role="img" aria-label={`JARVIS: ${caption || MOODS[mood]}`}>
+      <svg viewBox="0 0 120 120" role="img" aria-label={`AZARVIS: ${caption || MOODS[mood]}`}>
         <defs>
           <radialGradient id="od-eye" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#fff" />

@@ -7,7 +7,7 @@
 .bg-streak small { color: var(--muted); }
 .bg-levels { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--surface-2, var(--panel-2)); border: 1px solid var(--border); }
 .bg-lvl { padding: 7px 14px; border: none; border-radius: 9px; background: none; color: var(--muted); font: 600 13.5px/1 Inter, system-ui, sans-serif; cursor: pointer; }
-.bg-lvl.on { color: #fff; background: var(--grad-btn, var(--accent)); }
+.bg-lvl.on { color: var(--on-accent); background: var(--grad-btn, var(--accent)); }
 
 .bg-section { display: grid; gap: 10px; }
 .bg-h { display: flex; align-items: center; gap: 8px; margin: 0; font: 700 16px/1.2 Inter, system-ui, sans-serif; }

@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends
 
 from app.config import settings
 from app.db import sql
-from app.llm.claude import claude_key_status, gateway_key_status, key_status, openai_key_status, provider
+from app.llm.claude import claude_key_status, gateway_key_status, key_status, model_of, openai_key_status, provider
 from app.rag.store import get_store
 from app.security import Caller, get_caller
 from app.timeutil import now_local
@@ -121,7 +121,7 @@ async def _providers() -> list[dict]:
          "detail": ("answering now (" + settings.openai_model + ")") if provider() == "openai" else ("standby: answers if Claude is unavailable" if openai_key_status() == "ok" else "add OPENAI_API_KEY to use it")},
         {"id": "gateway", "name": settings.ai_gateway_name, "kind": "llm",
          "state": "connected" if gateway == "ok" else ("not_linked" if gateway == "no_key" else "problem" if gateway != "unknown" else "checking"),
-         "detail": (f"answering now ({settings.ai_gateway_model})") if provider() == "gateway" else ("standby: answers if Claude is unavailable" if gateway == "ok" else "add AI_GATEWAY_API_KEY to use it")},
+         "detail": (f"answering now ({model_of("gateway")})") if provider() == "gateway" else ("standby: answers if Claude is unavailable" if gateway == "ok" else "add AI_GATEWAY_API_KEY to use it")},
         {"id": "gemini", "name": "Gemini", "kind": "llm", **key(settings.gemini_api_key, "not used by Jarvis yet")},
         {"id": "openrouter", "name": "OpenRouter", "kind": "llm", **key(settings.openrouter_api_key, "not used by Jarvis yet")},
         {"id": "ollama", "name": "Ollama", "kind": "llm", **(await _ollama())},

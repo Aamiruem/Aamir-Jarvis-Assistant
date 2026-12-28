@@ -10,6 +10,7 @@ dist/
 out/
 *.tsbuildinfo
 .venv/
+.venv-local/
 __pycache__/
 *.pyc
 .pytest_cache/

@@ -172,7 +172,7 @@ export default function VoiceAgent({ onClose, onAsk, embedded = false }) {
   }, [convo]);
 
   const body = (
-      <div className="va">
+      <div className={`va${embedded ? ' va--page' : ''}`}>
         {onClose && <button className="va-close" onClick={onClose} aria-label="Close Voice Agent"><Icon name="x" /></button>}
 
         {/* ---- hero, styled like the ad ---- */}

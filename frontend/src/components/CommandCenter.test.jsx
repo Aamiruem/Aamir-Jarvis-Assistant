@@ -76,10 +76,10 @@ describe('CommandCenter', () => {
     expect(commandCenter).toHaveBeenCalledTimes(2);
   });
 
-  it('buttons start a voice session, ask Jarvis, and open tabs', async () => {
+  it('buttons start a voice session, ask Azarvis, and open tabs', async () => {
     commandCenter.mockResolvedValue(DATA);
     await mount();
-    act(() => button('Talk to Jarvis').click());
+    act(() => button('Talk to Azarvis').click());
     expect(props.onStartSession).toHaveBeenCalled();
     act(() => button('Executive briefing').click());
     expect(props.onAsk).toHaveBeenCalledWith(expect.stringContaining('executive briefing'), true);

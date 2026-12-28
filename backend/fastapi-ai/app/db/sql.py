@@ -29,6 +29,8 @@ _url = settings.sqlalchemy_url
 engine = create_engine(
     _url,
     connect_args={"check_same_thread": False} if _url.startswith("sqlite") else {},
+    # A hosted Postgres closes idle connections: test each one before using it.
+    **({} if _url.startswith("sqlite") else {"pool_pre_ping": True, "pool_recycle": 280}),
 )
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
@@ -176,6 +178,19 @@ class Notification(Base):
 
     def to_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "body": self.body, "read": self.read, "created_at": _iso(self.created_at)}
+
+
+class Passage(Base):
+    """One passage of an uploaded document, when documents are kept in the database (app/rag/store.py)."""
+    __tablename__ = "passages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    doc_id: Mapped[str] = mapped_column(String(32), index=True)
+    source: Mapped[str] = mapped_column(Text)
+    uri: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    added_at: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class ChatLog(Base):

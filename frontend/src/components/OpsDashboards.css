@@ -9,8 +9,8 @@
 .od-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--o-line); border-top-color: var(--o-cyan); animation: od-rot 0.8s linear infinite; }
 .od-source { color: var(--o-muted); font-size: 0.78rem; margin: 0; }
 .od-link { background: none; border: 0; color: var(--o-cyan); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
-.muted { color: var(--o-muted); }
-.small { font-size: 0.82rem; }
+:where(.ops) .muted { color: var(--o-muted); }
+:where(.ops) .small { font-size: 0.82rem; }
 
 /* ---------- view tabs ---------- */
 .od-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--o-line); padding-bottom: 8px; }

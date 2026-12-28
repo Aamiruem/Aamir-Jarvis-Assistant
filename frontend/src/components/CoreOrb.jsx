@@ -9,7 +9,7 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
  * The AI core: a rotating wireframe globe drawn on a canvas (points on a sphere, joined to their
  * neighbours) with two orbit rings. Color follows the system status. No 3D library needed.
  */
-export default function CoreOrb({ level = 'optimal', speed = 1, className = 'cc-orb-canvas' }) {
+export default function CoreOrb({ level = 'optimal', speed = 1, className = 'jc-orb-canvas' }) {
   const ref = useRef(null);
   const levelRef = useRef(level);
   levelRef.current = level;

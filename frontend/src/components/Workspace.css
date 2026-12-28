@@ -61,3 +61,15 @@
   .msg-actions { flex-wrap: wrap; }
   .msg-actions .meta { white-space: nowrap; }
 }
+
+/* Connect an AI key (Settings, and the note shown when no key works). */
+.ai-key { display: grid; gap: 10px; }
+.ai-key p { margin: 0; }
+.ai-key-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.ai-state { flex: none; font-size: 13px; font-weight: 500; color: var(--muted); }
+.ai-state.ok { color: var(--ok); }
+.ai-state.invalid_key, .ai-state.no_credits { color: var(--danger); }
+.notice .ai-key { margin-top: 12px; }
+.ws-check { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.ws-check input { flex: none; margin-top: 3px; }
+.ws-check span { display: grid; gap: 2px; }

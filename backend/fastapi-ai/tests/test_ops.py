@@ -2,6 +2,7 @@
 import asyncio
 import ipaddress
 import struct
+import sys
 import time
 
 import pytest
@@ -343,3 +344,30 @@ def test_osint_target_param_required(monkeypatch):
     assert e.value.status_code == 422
     # a valid-looking target is accepted by validation (the job itself runs in the background)
     assert ops_router._check_params("investigate", {"target": "example.com"})["target"] == "example.com"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the counter sampler is a Windows PowerShell script")
+def test_counter_sampler_ends_with_its_service():
+    """A service that is killed must not leave its sampler running (it would use a CPU core for ever)."""
+    import os
+    import subprocess
+    import time
+
+    import psutil
+
+    code = ("import time; from app.ops import live\n"
+            "live.sampler.poll()\n"
+            "while not (live.sampler._proc and live.sampler.info): time.sleep(.2); live.sampler.poll()\n"
+            "print(live.sampler._proc.pid, flush=True); time.sleep(60)")
+    service = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, cwd=os.path.dirname(os.path.dirname(__file__)))
+    sampler = psutil.Process(int(service.stdout.readline()))
+    try:
+        assert sampler.is_running()
+        for child in psutil.Process(service.pid).children(recursive=True):  # a venv's python.exe starts the real one
+            if child.pid != sampler.pid and "python" in child.name().lower():
+                child.kill()
+        service.kill()
+        sampler.wait(timeout=40)
+    finally:
+        if sampler.is_running():
+            sampler.kill()

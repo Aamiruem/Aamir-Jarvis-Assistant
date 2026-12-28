@@ -128,6 +128,7 @@ export const auth = {
 
 export const api = {
   health: () => request('/health', { auth: false }),
+  connectAiKey: (body) => request('/dev/ai-key', { method: 'POST', body }), // same rule
   startAiService: () => request('/dev/start-ai', { method: 'POST' }), // owner's PC, development only
   me: () => request('/auth/me'),
   updateMe: (patch) => request('/auth/me', { method: 'PATCH', body: patch }),

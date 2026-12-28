@@ -33,7 +33,7 @@ const APPS = [
     name: 'Google Drive', icon: 'drive', hue: 140,
     now: ['Answers questions about files you add to Knowledge', 'Finds and opens files on this PC'],
     next: 'Searching your Drive',
-    actions: [{ label: 'Add a document', tab: 'knowledge' }, { label: 'Open Drive', url: 'https://drive.google.com' }],
+    actions: [{ label: 'Add a document', tab: 'files' }, { label: 'Open Drive', url: 'https://drive.google.com' }],
   },
   {
     name: 'YouTube', icon: 'youtube', hue: 0,
@@ -147,7 +147,7 @@ function PcWatcherCard() {
   );
 }
 
-// WhatsApp Jarvis: message Azarvis on WhatsApp (text or voice notes) and it works on this PC,
+// WhatsApp Azarvis: message Azarvis on WhatsApp (text or voice notes) and it works on this PC,
 // then replies "✅ Done". Status from the AI service on this PC + the API on Vercel.
 const WA_EXAMPLES = ['remind me to call mom at 6 pm', 'pc status', 'open youtube', 'tasks', 'done 1', 'write a LinkedIn post about my ML project'];
 
@@ -182,7 +182,7 @@ function WhatsAppCard() {
       <div className="watcher-head">
         <span className="badge-icon lg" style={{ '--hue': 142 }}><Icon name="whatsapp" /></span>
         <div className="grow">
-          <h3 id="wa-title">WhatsApp Jarvis {live ? <span className="tool-chip wa-live">● Live</span> : <span className="tool-chip">Setup</span>}</h3>
+          <h3 id="wa-title">WhatsApp Azarvis {live ? <span className="tool-chip wa-live">● Live</span> : <span className="tool-chip">Setup</span>}</h3>
           <p className="muted">
             Message Azarvis on WhatsApp, or send a voice note. It does the work on this PC and replies when it's done: "⏳ On it…",
             then "✅ Done". Reminders and PC alerts come to your WhatsApp too. Only your number can give commands; when anyone else

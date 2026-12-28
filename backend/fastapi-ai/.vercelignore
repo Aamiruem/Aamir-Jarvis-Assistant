@@ -1,0 +1,11 @@
+# Never uploaded: local environments, personal data, secrets, caches.
+.venv
+.venv-local
+venv
+/data
+__pycache__
+*.pyc
+.pytest_cache
+/tests
+.env
+.env.*

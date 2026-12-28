@@ -12,6 +12,7 @@ export const config = {
   // MONGODB_URI is what Vercel's MongoDB Atlas integration sets.
   mongoUri: (process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/jarvis').trim(),
   aiServiceUrl: process.env.AI_SERVICE_URL || 'http://localhost:8001',
+  aiDailyLimit: num(process.env.AI_DAILY_LIMIT, 0), // AI requests per person per day on a public website; 0 = no limit
   aiWaitMs: num(process.env.AI_WAIT_MS, 20_000), // how long a request waits for a restarting AI service
   chatIdleMs: num(process.env.CHAT_IDLE_MS, 180_000), // give up on a chat reply that sends nothing for this long
   internalApiKey: process.env.INTERNAL_API_KEY || 'change-me-internal-key',

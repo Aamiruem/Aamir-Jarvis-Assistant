@@ -1,6 +1,7 @@
 // Small building blocks shared by every tab, so they all look like one app.
 import { useEffect, useState } from 'react';
 import { Icon } from './icons.jsx';
+import { useAllTools } from './simpleView.js';
 
 // Pixel sizes of the pictures in /public/art, so the page doesn't jump while one loads.
 const ART_SIZE = {
@@ -85,6 +86,7 @@ export function ArtPicture({ src, alt = '', spots, className = '' }) {
  * `artAlt` describes the picture.
  */
 export function PageHeader({ icon, hue = 190, title, subtitle, children, art, artAlt = '', spots }) {
+  const allTools = useAllTools(); // simple view: no picture to download, the work starts at the top
   const text = (
     <>
       <span className="badge-icon lg"><Icon name={icon} /></span>
@@ -95,7 +97,7 @@ export function PageHeader({ icon, hue = 190, title, subtitle, children, art, ar
       {children && <div className="page-actions">{children}</div>}
     </>
   );
-  if (!art) return <header className="page-head" style={{ '--hue': hue }}>{text}</header>;
+  if (!art || !allTools) return <header className="page-head" style={{ '--hue': hue }}>{text}</header>;
   return (
     <header className="page-head has-art" style={{ '--hue': hue }}>
       <div className="page-head-main">{text}</div>

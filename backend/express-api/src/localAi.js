@@ -6,11 +6,13 @@
 // The service runs detached with its output in backend/fastapi-ai/data/logs/ai-service.log, so it
 // keeps running if this API restarts.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync } from 'node:fs';
+import { mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAi } from './ai.js';
 import { config } from './config.js';
+import { connectKey } from './aiKeys.js';
+import { findPython } from './python.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const aiDir = path.join(repoRoot, 'backend/fastapi-ai');
@@ -22,10 +24,7 @@ export function localStartAllowed(req) {
   return !process.env.VERCEL && config.env !== 'production' && local && LOOPBACK.has(req.socket?.remoteAddress || '');
 }
 
-export function pythonFor(dir = aiDir) {
-  const venv = path.join(dir, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-  return existsSync(venv) ? venv : 'python';
-}
+export const pythonFor = (dir = aiDir) => findPython(dir);
 
 /** Starts the AI service unless it is already up. Returns what happened, for the UI. */
 export async function startLocalAi({ spawnFn = spawn, check = checkAi, now = Date.now } = {}) {
@@ -55,6 +54,20 @@ export function localAiRoutes(app, requireAuth) {
       res.json(await startLocalAi());
     } catch (e) {
       res.status(500).json({ error: `Could not start the AI service: ${e.message}` });
+    }
+  });
+
+  // "Connect AI": check a pasted key and save it in this PC's .env. Same guard rails as above.
+  app.post('/api/dev/ai-key', requireAuth, async (req, res) => {
+    if (!localStartAllowed(req)) {
+      return res.status(403).json({ error: 'AI keys can only be added on the computer Azarvis runs on.' });
+    }
+    const { provider, key, url, model } = req.body || {};
+    try {
+      const saved = await connectKey({ file: path.join(repoRoot, '.env'), provider, key, url, model });
+      res.json({ provider: saved.provider, name: saved.name });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
     }
   });
 }

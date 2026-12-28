@@ -11,6 +11,7 @@ Anthropic's server tools (web_search, web_fetch) are left out, and thinking bloc
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace as NS
 
 import openai
@@ -130,6 +131,49 @@ def request_kwargs(params: dict, model: str | None = None, compatible: bool = Fa
     return kwargs
 
 
+# When a prepaid gateway says the balance can't cover a question (HTTP 402), its cheaper model answers
+# instead (AI_GATEWAY_BUDGET_MODEL), and keeps answering for a while so each message isn't refused first.
+SAVE_FOR = 600  # seconds
+_saving_until = 0.0
+
+
+def gateway_model() -> str:
+    """The gateway model answering now: the chosen one, or the cheaper one while saving."""
+    if settings.ai_gateway_budget_model and time.monotonic() < _saving_until:
+        return settings.ai_gateway_budget_model
+    return settings.ai_gateway_model
+
+
+def _cheaper(e: Exception, kwargs: dict) -> dict | None:
+    global _saving_until
+    cheap = settings.ai_gateway_budget_model
+    if getattr(e, "status_code", None) != 402 or not cheap or kwargs["model"] != settings.ai_gateway_model or kwargs["model"] == cheap:
+        return None
+    _saving_until = time.monotonic() + SAVE_FOR
+    return {**kwargs, "model": cheap}
+
+
+async def _create(client: openai.AsyncOpenAI, kwargs: dict, **extra):
+    """(the answer, the model that gave it)"""
+    try:
+        return await client.chat.completions.create(**kwargs, **extra), kwargs["model"]
+    except openai.APIStatusError as e:
+        cheaper = _cheaper(e, kwargs)
+        if cheaper is None:
+            raise
+        return await client.chat.completions.create(**cheaper, **extra), cheaper["model"]
+
+
+def _create_sync(client: openai.OpenAI, kwargs: dict, **extra):
+    try:
+        return client.chat.completions.create(**kwargs, **extra)
+    except openai.APIStatusError as e:
+        cheaper = _cheaper(e, kwargs)
+        if cheaper is None:
+            raise
+        return client.chat.completions.create(**cheaper, **extra)
+
+
 def _message(text: str, calls: list[dict], finish: str | None, usage, refusal: str | None = None, model: str | None = None) -> NS:
     content = []
     if text:
@@ -204,7 +248,8 @@ class _AsyncStream:
         self._kwargs = request_kwargs(params, model, compatible)
 
     async def __aenter__(self):
-        self._stream = await self._client.chat.completions.create(**self._kwargs, stream=True, stream_options={"include_usage": True})
+        self._stream, self.used_model = await _create(self._client, self._kwargs, stream=True, stream_options={"include_usage": True})
+        self._col.model = self.used_model
         return self
 
     async def __aexit__(self, *exc):
@@ -235,7 +280,8 @@ class _AsyncMessages:
 
     async def create(self, **params) -> NS:
         kwargs = request_kwargs(params, self._model, self._compatible)
-        return from_completion(await self._client.chat.completions.create(**kwargs), self._model)
+        answer, model = await _create(self._client, kwargs)
+        return from_completion(answer, model)
 
     def stream(self, **params) -> _AsyncStream:
         return _AsyncStream(self._client, params, self._model, self._compatible)
@@ -257,7 +303,18 @@ class AsyncOpenAIAsClaude:
         self._key = api_key
 
     async def _list_models(self, limit: int = 1):
-        return await self._client.models.list()
+        try:
+            return await self._client.models.list()
+        except openai.NotFoundError:
+            if not self._base_url:
+                raise
+        # This gateway has no model list. An empty question tests the key for free: a wrong key gets
+        # 401 (raised), a good one only a complaint about the question.
+        try:
+            await self._client.chat.completions.create(model=self._model, messages=[], max_tokens=1)
+        except (openai.BadRequestError, openai.UnprocessableEntityError) as e:
+            if any(t in str(e).lower() for t in ("credit", "quota", "billing", "api key", "api_key")):
+                raise
 
     def with_options(self, timeout: float | None = None, max_retries: int | None = None) -> "AsyncOpenAIAsClaude":
         return AsyncOpenAIAsClaude(self._key, timeout=timeout, max_retries=2 if max_retries is None else max_retries,
@@ -271,7 +328,7 @@ def stream_text_sync(api_key: str, system: str, user_text: str, max_tokens: int,
     params = {"system": system, "messages": [{"role": "user", "content": user_text}], "max_tokens": max_tokens,
               "output_config": {"effort": settings.claude_effort}}
     col = _Collector(model)
-    for chunk in client.chat.completions.create(**request_kwargs(params, model, bool(base_url)), stream=True, stream_options={"include_usage": True}):
+    for chunk in _create_sync(client, request_kwargs(params, model, bool(base_url)), stream=True, stream_options={"include_usage": True}):
         piece = col.add(chunk)
         if piece:
             on_text(piece)

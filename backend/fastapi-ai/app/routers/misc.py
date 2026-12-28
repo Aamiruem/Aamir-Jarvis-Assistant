@@ -1,11 +1,13 @@
 """Vision, NLP, tasks, memory, notifications, account and analytics endpoints."""
 import asyncio
+from datetime import timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app import assist
+from app.agent.instant import read_task
 from app.cv import vision
 from app.db import sql
 from app.llm.claude import friendly_error
@@ -201,6 +203,7 @@ class TaskIn(BaseModel):
     subtasks: list[SubtaskIn] = Field([], max_length=30)
     repeat: Repeat = ""
     contact_id: int | None = None  # a follow-up with this contact
+    read_time: bool = False  # find the time in the title: "Call the bank tomorrow 11am"
 
 
 class TaskPatch(BaseModel):
@@ -221,9 +224,13 @@ async def get_tasks(include_done: bool = False, caller: Caller = Depends(get_cal
 
 @router.post("/tasks", tags=["tasks"])
 async def post_task(t: TaskIn, caller: Caller = Depends(get_caller)):
+    fields = t.model_dump(include={"priority", "notes", "subtasks", "repeat", "contact_id"})
+    title, at = t.title, None
+    if t.read_time and not (t.due or t.remind_at or t.repeat):
+        title, when = read_task(t.title)
+        at, fields["repeat"] = when.at and when.at.astimezone(timezone.utc), when.repeat
     try:
-        return sql.create_task(caller.user_id, t.title, t.due, parse_when(t.remind_at),
-                               **t.model_dump(include={"priority", "notes", "subtasks", "repeat", "contact_id"}))
+        return sql.create_task(caller.user_id, title, t.due, at or parse_when(t.remind_at), **fields)
     except LookupError:
         raise HTTPException(404, "Contact not found")
     except ValueError as e:
@@ -285,6 +292,8 @@ class ReadIds(BaseModel):
 
 @router.get("/notifications", tags=["notifications"])
 async def notifications(unread_only: bool = False, caller: Caller = Depends(get_caller)):
+    # A hosted service sleeps between requests, so the reminder loop may have missed one: catch up here.
+    await asyncio.to_thread(sql.fire_due_reminders)
     return sql.list_notifications(caller.user_id, unread_only)
 
 

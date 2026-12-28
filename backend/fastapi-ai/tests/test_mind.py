@@ -148,7 +148,7 @@ def test_chat_stream_sends_the_reading_first_and_guides_the_agent(client, monkey
         yield {"type": "text", "text": "Let's fix it step by step."}
         yield {"type": "done", "usage": {}, "tools": []}
 
-    monkeypatch.setattr("app.routers.chat.run_agent", fake_agent)
+    monkeypatch.setattr("app.agent.agent.run_agent", fake_agent)
     res = client.post("/chat/stream", json={"message": "my app keeps crashing and I'm so annoyed!!"}, headers=headers("dan"))
     events = [json.loads(line[6:]) for line in res.text.split("\n\n") if line.startswith("data: ")]
     types = [e["type"] for e in events]

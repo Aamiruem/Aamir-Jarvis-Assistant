@@ -39,6 +39,7 @@ const button = (text, scope = host) => [...scope.querySelectorAll('button')].fin
 const click = async (el) => act(async () => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 
 beforeEach(() => {
+  localStorage.setItem('azarvis.allTools', 'on'); // the connections line belongs to the full view
   for (const k of Object.keys(fake)) delete fake[k];
   Object.assign(fake, {
     projects: vi.fn().mockResolvedValue(DATA),

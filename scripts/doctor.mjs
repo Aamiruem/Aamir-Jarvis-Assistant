@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findPython } from '../backend/express-api/src/python.js';
 import { promisify } from 'node:util';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,13 +41,14 @@ console.log('\nJarvis doctor\n\nSetup');
 const [major] = process.versions.node.split('.').map(Number);
 major >= 20 ? ok(`Node.js ${process.versions.node}`) : bad(`Node.js ${process.versions.node} is too old`, 'Install Node.js 20 or newer from nodejs.org');
 
+const python = findPython(path.join(root, 'backend/fastapi-ai'));
 try {
-  const { stdout } = await run('python', ['-c', 'import sys, fastapi, uvicorn, anthropic, pydantic_settings; print(sys.version.split()[0])'], { timeout: 30000 });
+  const { stdout } = await run(python, ['-c', 'import sys, fastapi, uvicorn, anthropic, pydantic_settings; print(sys.version.split()[0])'], { timeout: 30000 });
   ok(`Python ${stdout.trim()} with the AI service packages`);
 } catch (e) {
   const missing = /No module named '([^']+)'/.exec(e.stderr || '')?.[1];
   missing
-    ? bad(`Python package "${missing}" is missing`, 'cd backend/fastapi-ai && python -m pip install --no-cache-dir -r requirements.txt')
+    ? bad(`Python package "${missing}" is missing`, `"${python}" -m pip install --no-cache-dir -r backend/fastapi-ai/requirements.txt`)
     : bad('Python was not found', 'Install Python 3.12+ from python.org and tick "Add python.exe to PATH"');
 }
 

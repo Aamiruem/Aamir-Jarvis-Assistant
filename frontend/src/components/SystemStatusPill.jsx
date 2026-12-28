@@ -5,12 +5,12 @@ import { aiProblemOf } from './AiNotice.jsx';
 // Top bar: is Azarvis able to answer right now? From GET /api/health (gateway + AI service +
 // Claude key), re-checked every minute and whenever the window comes back into focus.
 const LABELS = {
-  ok: ['Online', 'All systems online: the AI service and Claude are reachable.'],
+  ok: ['Online', 'All systems online: Azarvis can answer.'],
   ai_down: ['AI offline', 'The AI service is not running. Start Azarvis on this PC (npm run dev).'],
-  no_key: ['No AI key', 'No Anthropic API key is set, so Azarvis can not answer yet.'],
-  invalid_key: ['Key rejected', 'The Anthropic API key was rejected. Set a new one with npm run set-key.'],
-  no_credits: ['No credits', 'The Anthropic account is out of credits.'],
-  unreachable: ['Claude unreachable', 'The AI service can not reach the Claude API (internet?).'],
+  no_key: ['No AI key', 'No AI key is set, so Azarvis can not answer yet.'],
+  invalid_key: ['Key rejected', 'The AI key was rejected. Add a new one in Settings.'],
+  no_credits: ['No credits', 'The AI account is out of credits.'],
+  unreachable: ['AI unreachable', 'Azarvis can not reach the AI provider (internet?).'],
   offline: ['Offline', 'This device is offline.'],
   checking: ['Checking…', 'Checking the AI service.'],
 };
@@ -36,7 +36,7 @@ export default function SystemStatusPill({ onOpen }) {
   const [label, detail] = LABELS[state] || LABELS.ai_down;
   const tone = state === 'ok' ? 'ok' : state === 'checking' ? 'muted' : 'bad';
   return (
-    <button type="button" className={`status-pill status-pill--${tone}`} onClick={onOpen} title={`${detail} Click for the Command Center.`} aria-label={`System status: ${label}. Open the Command Center`}>
+    <button type="button" className={`status-pill status-pill--${tone}`} onClick={onOpen} title={`${detail} Click for Settings.`} aria-label={`System status: ${label}. Open Settings`}>
       <i aria-hidden="true" />
       <span>{label}</span>
     </button>

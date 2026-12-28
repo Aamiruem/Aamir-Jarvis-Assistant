@@ -137,8 +137,9 @@ export default function TasksPanel() {
     const remind = remindAt ? new Date(remindAt).toISOString() : null;
     try {
       setError('');
-      await api.addTask(title.trim(), due, remind, { priority, repeat });
-      toast(remind ? 'Task added with a reminder' : 'Task added');
+      // No date picked? The time may be in the text: "Call the bank tomorrow 11am".
+      const added = await api.addTask(title.trim(), due, remind, { priority, repeat, read_time: true });
+      toast(added?.remind_at ? `Reminder set: ${relative(added.remind_at)}` : 'Task added');
       setTitle('');
       setDue('');
       setRemindAt('');
@@ -228,7 +229,7 @@ export default function TasksPanel() {
 
       <form className="composer-card" onSubmit={add}>
         <Icon name="plus" className="accent-icon" />
-        <input className="grow" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task… e.g. Submit the report" aria-label="New task" />
+        <input className="grow" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task… e.g. Call the bank tomorrow 11am" aria-label="New task" />
         <input className="narrow" value={due} onChange={(e) => setDue(e.target.value)} placeholder="Due (optional)" aria-label="Due" />
         <input type="datetime-local" value={remindAt} onChange={(e) => setRemindAt(e.target.value)} title="Remind me at" aria-label="Remind me at" />
         <button className="btn primary" disabled={!title.trim()}>Add</button>

@@ -6,8 +6,8 @@ import './NeuralAlgos.css';
 // Tiny inline-SVG diagram per algorithm (viewBox 100×58). Stroke/fill inherit `currentColor`
 // from the card, so they follow the theme. One motif can be shared by related algorithms.
 const V = { viewBox: '0 0 100 58', className: 'na-dia', 'aria-hidden': 'true' };
-const line = (p, extra) => <path d={p} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...extra} />;
-const dot = (x, y, r = 2.4, o = 1) => <circle cx={x} cy={y} r={r} fill="currentColor" opacity={o} />;
+const line = (p, { key = p, ...extra } = {}) => <path key={key} d={p} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...extra} />;
+const dot = (x, y, r = 2.4, o = 1) => <circle key={`${x},${y}`} cx={x} cy={y} r={r} fill="currentColor" opacity={o} />;
 
 const DIAGRAMS = {
   linep: () => (

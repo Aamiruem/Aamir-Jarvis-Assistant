@@ -12,7 +12,7 @@ It yields small event dicts that the API turns into Server-Sent Events:
 import asyncio
 from collections.abc import AsyncIterator
 
-from app.agent import safety
+from app.agent import instant, safety
 from app.agent.tools import ToolContext, run_tool, tool_specs
 from app.config import settings
 from app.db import sql
@@ -154,6 +154,19 @@ def _plain_messages(messages: list[dict]) -> list[dict]:
     return out
 
 
+async def respond(user_message: str, history: list[dict] | None = None, user_id: str = "local", **kwargs) -> AsyncIterator[dict]:
+    """A chat message: everyday requests (reminders, tasks, sums, the time) are answered at once without
+    the AI, everything else by run_agent. Same events either way."""
+    quick = await asyncio.to_thread(instant.answer, user_message, user_id)
+    if quick is None:
+        async for event in run_agent(user_message, history, user_id, **kwargs):
+            yield event
+        return
+    yield {"type": "tool", "name": quick.tool, "input": quick.input, "ok": True}
+    yield {"type": "text", "text": quick.reply}
+    yield {"type": "done", "usage": {"input_tokens": 0, "output_tokens": 0}, "tools": [quick.tool]}
+
+
 async def run_agent(
     user_message: str, history: list[dict] | None = None, user_id: str = "local", fast: bool = False, guidance: str | None = None,
     ctx: ToolContext | None = None, role: str | None = None, provider: str | None = None, summary: str = "",
@@ -193,11 +206,17 @@ async def run_agent(
     usage = {"input_tokens": 0, "output_tokens": 0}
     tools_used: list[str] = []
     json_retries = 0
+    first_failure = None
+    answering = llm.model_of(active)
 
     for _ in range(settings.agent_max_steps):
         said = False
         try:
             async with client.beta.messages.stream(messages=messages, **params) as stream:
+                used = getattr(stream, "used_model", None)
+                if used and used != answering:  # a cheaper model took over: say who is really answering
+                    answering = used
+                    yield {"type": "provider", "id": active, "name": llm.name_of(active), "model": used, "switched": True}
                 async for event in stream:
                     if event.type == "text":
                         said = said or bool(event.text)
@@ -219,8 +238,14 @@ async def run_agent(
             llm.note_api_error(e, active)
             if following is None:
                 e.azarvis_provider = active  # so the error message names the right service
+                # "Your gateway is out of credits" helps more than "the backup key was rejected".
+                if first_failure and llm.is_key_error(e):
+                    raise first_failure from None
                 raise
+            e.azarvis_provider = active
+            first_failure = first_failure or e
             active = following
+            answering = llm.model_of(active)
             with llm.using(active):
                 client = llm.get_client()
             messages = _plain_messages(messages)

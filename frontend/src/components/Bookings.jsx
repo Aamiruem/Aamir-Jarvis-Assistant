@@ -482,12 +482,12 @@ export function TrainPlanner({ onAsk }) {
           <ol className="bk-steps">
             <li>Open IRCTC and sign in (IRCTC asks for its own captcha and OTP: Azarvis never bypasses them).</li>
             <li>Enter <b>{plan.from.code}</b> → <b>{plan.to.code}</b> on <b>{plan.date}</b>, class <b>{plan.cls}</b>, quota <b>{QUOTAS.find((q) => q[0] === plan.quota)[1]}</b>.</li>
-            <li>Pick the train, add passengers, and pay on IRCTC. Then save the PNR here by asking Jarvis to remind you of the journey.</li>
+            <li>Pick the train, add passengers, and pay on IRCTC. Then save the PNR here by asking Azarvis to remind you of the journey.</li>
           </ol>
           <div className="bk-actions">
             <a className="bk-btn primary" href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noreferrer">Continue on IRCTC <Icon name="external" size="0.9em" /></a>
             <button type="button" className="bk-btn" onClick={() => navigator.clipboard?.writeText(copyText).then(() => toast('Journey details copied.'), () => toast(copyText))}>Copy details</button>
-            <button type="button" className="bk-btn" onClick={() => onAsk?.(`Plan my train journey: ${copyText}. Suggest which trains usually run on this route and timing, and remind me about Tatkal if useful. Don't invent seat availability or fares.`)}>Ask Jarvis to plan</button>
+            <button type="button" className="bk-btn" onClick={() => onAsk?.(`Plan my train journey: ${copyText}. Suggest which trains usually run on this route and timing, and remind me about Tatkal if useful. Don't invent seat availability or fares.`)}>Ask Azarvis to plan</button>
             <a className="bk-btn" href="https://www.indianrail.gov.in/enquiry/PNR/PnrEnquiry.html" target="_blank" rel="noreferrer">PNR status <Icon name="external" size="0.9em" /></a>
             <a className="bk-btn" href="https://enquiry.indianrail.gov.in/mntes/" target="_blank" rel="noreferrer">Live train status <Icon name="external" size="0.9em" /></a>
           </div>
@@ -559,7 +559,7 @@ function TravellerForm({ item, onBack, onQuoted }) {
           <label className="bk-field"><span>Email</span><input type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} required autoComplete="email" /></label>
           <label className="bk-field"><span>Phone (international)</span><input value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} required placeholder="+919876543210" autoComplete="tel" /></label>
         </fieldset>
-        <p className="bk-source">Dates of birth go to the airline and are deleted from Jarvis once the booking is confirmed. Card/UPI details are entered on Razorpay, never here.</p>
+        <p className="bk-source">Dates of birth go to the airline and are deleted from Azarvis once the booking is confirmed. Card/UPI details are entered on Razorpay, never here.</p>
         <button className="bk-btn primary" disabled={busy}>{busy ? <span className="bk-spin" /> : 'Review booking'}</button>
       </form>
     </section>
@@ -767,11 +767,11 @@ export default function Bookings({ onAsk }) {
       <header className="bk-head">
         <div>
           <h1>Where to next?</h1>
-          <p>Real flights, hotels and events, compared and booked with your approval. Jarvis never invents a price or a booking.</p>
+          <p>Real flights, hotels and events, compared and booked with your approval. Azarvis never invents a price or a booking.</p>
         </div>
         <form className="bk-ask" onSubmit={(e) => { e.preventDefault(); submitAsk(); }}>
           <Icon name="sparkles" size="1.1em" />
-          <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask Jarvis: plan my trip to Jaipur for two under ₹15,000" aria-label="Ask Jarvis to plan or find travel" />
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask Azarvis: plan my trip to Jaipur for two under ₹15,000" aria-label="Ask Azarvis to plan or find travel" />
           <button className="bk-btn primary" disabled={!ask.trim()}>Ask</button>
         </form>
       </header>
@@ -799,7 +799,7 @@ export default function Bookings({ onAsk }) {
               <h3>{prov[partner]?.name || cat}</h3>
               <p>{prov[partner]?.note}</p>
               {prov[partner]?.link && <a className="bk-btn primary" href={prov[partner].link} target="_blank" rel="noreferrer">Book on the official site <Icon name="external" size="0.9em" /></a>}
-              <button type="button" className="bk-btn" onClick={() => submitAsk(cat === 'trains' ? 'Find trains from Delhi to Jaipur and help me plan the journey' : `Help me plan ${cat} for my trip`)}>Ask Jarvis to plan around it</button>
+              <button type="button" className="bk-btn" onClick={() => submitAsk(cat === 'trains' ? 'Find trains from Delhi to Jaipur and help me plan the journey' : `Help me plan ${cat} for my trip`)}>Ask Azarvis to plan around it</button>
             </section>
           ) : !connected && providers ? (
             <section className="bk-panel bk-connect">
@@ -808,7 +808,7 @@ export default function Bookings({ onAsk }) {
               <ol>
                 <li>Sign up: <a href={prov[need]?.signup} target="_blank" rel="noreferrer">{prov[need]?.signup}</a></li>
                 <li>{need === 'ticketmaster' ? 'Copy the Consumer Key of your app.' : 'Create a test access token first (sandbox: real API, no real tickets), then a live one when Duffel approves you.'}</li>
-                <li>Restart Jarvis: this card turns into the search.</li>
+                <li>Restart Azarvis: this card turns into the search.</li>
               </ol>
             </section>
           ) : (

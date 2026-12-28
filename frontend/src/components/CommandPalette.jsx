@@ -36,7 +36,7 @@ const ACTIONS = [
   { icon: 'house', label: 'Predict a house price', keywords: 'ml lab machine learning', run: (a) => a.openTab('mllab') },
   { icon: 'upload', label: 'Train a model on a CSV', keywords: 'ml lab machine learning automl', run: (a) => a.openTab('mllab') },
   { icon: 'notes', label: 'Practice my notes (flashcards)', keywords: 'study revise interview', run: (a) => a.openTab('notes') },
-  { icon: 'globe', label: 'Add a web page to Azarvis’s knowledge', keywords: 'portfolio url website learn', run: (a) => a.openTab('knowledge') },
+  { icon: 'globe', label: 'Add a web page to Azarvis’s knowledge', keywords: 'portfolio url website learn', run: (a) => a.openTab('files') },
   { icon: 'download', label: 'Install Azarvis as an app', keywords: 'pwa desktop phone', run: (a) => a.install?.() },
   { icon: 'share', label: 'Share Azarvis', keywords: 'link send', run: (a) => a.share?.() },
 ];
@@ -115,7 +115,7 @@ export default function CommandPalette({ open, initialQuery = '', onClose, tabs,
     const needle = q.trim().toLowerCase();
     const match = (s) => !needle || s.toLowerCase().includes(needle);
     const list = [
-      ...tabs.filter((t) => match(t.label)).map((t) => ({ group: 'Go to', icon: t.icon, label: t.label, hint: `Alt+${t.key}`, run: () => actions.openTab(t.id) })),
+      ...tabs.filter((t) => match(t.label)).map((t) => ({ group: 'Go to', icon: t.icon, label: t.label, hint: t.key >= 0 && t.key <= 9 ? `Alt+${t.key}` : '', run: () => actions.openTab(t.id) })),
       ...ACTIONS.filter((a) => match(`${a.label} ${a.keywords || ''}`)).map((a) =>
         a.inline
           ? { group: 'Actions', icon: a.icon, label: a.label, keepOpen: true, run: () => { setQ(a.seed); setSel(0); setTimeout(() => inputRef.current?.focus(), 0); } }
@@ -143,7 +143,7 @@ export default function CommandPalette({ open, initialQuery = '', onClose, tabs,
         group: 'ML models', icon: 'flask', label: m.name, hint: m.best, run: () => actions.openTab('mllab'),
       })));
       list.push(...data.documents.filter((d) => match(d.source || d.name || '')).slice(0, 3).map((d) => ({
-        group: 'Documents', icon: 'file', label: d.source || d.name, run: () => actions.openTab('knowledge'),
+        group: 'Documents', icon: 'file', label: d.source || d.name, run: () => actions.openTab('files'),
       })));
       const text = q.trim();
       list.push(

@@ -6,7 +6,7 @@ import { AUTO, chooseLanguage, LANGUAGES, languageInfo, readLanguageMode } from 
 import { useLanguage } from '../useLanguage.js';
 import { applyVoiceStyle, DEFAULT_EXTRAS, utteranceFor, readVoiceExtras, saveVoiceExtras, VOICE_STYLES } from '../voiceSettings.js';
 
-// Account → Voice, top part: the neural "Jarvis" voice (clearer, and louder than 100%).
+// Account → Voice, top part: the neural "Azarvis" voice (clearer, and louder than 100%).
 const SAMPLE = 'Good evening. All systems are online, and your reminders are ready. How can I help?';
 
 function browserSay(text) {
@@ -40,8 +40,8 @@ export default function JarvisVoiceSettings() {
     unlockAudio();
     speakOnce(SAMPLE, browserSay);
   };
-  // A new language: Jarvis listens for it from now on and says hello in it.
-  // Auto: Jarvis listens for the language you last spoke or typed, and answers in it.
+  // A new language: Azarvis listens for it from now on and says hello in it.
+  // Auto: Azarvis listens for the language you last spoke or typed, and answers in it.
   const [mode, setMode] = useState(readLanguageMode);
   const pickLanguage = (code) => {
     chooseLanguage(code);
@@ -61,7 +61,7 @@ export default function JarvisVoiceSettings() {
       <div className="jv-head">
         <span className={`jv-dot ${neuralOn ? 'on' : ''}`} />
         <div className="grow">
-          <strong>{neuralOn ? 'Neural Jarvis voice is on' : ready === false ? 'Using the browser voice' : 'Checking the neural voice…'}</strong>
+          <strong>{neuralOn ? 'Neural Azarvis voice is on' : ready === false ? 'Using the browser voice' : 'Checking the neural voice…'}</strong>
           <p className="muted small">
             {neuralOn
               ? 'Studio-quality voice from Azarvis on this PC, boosted louder than 100% with a limiter so it never crackles.'
@@ -85,10 +85,10 @@ export default function JarvisVoiceSettings() {
           </select>
         </label>
         <p className="muted small">
-          On Auto, Jarvis notices the language you speak or type and listens and answers in it from your
+          On Auto, Azarvis notices the language you speak or type and listens and answers in it from your
           next sentence, each in a native human voice: Hindi in a Hindi voice, Urdu in an Urdu voice, Tamil in
-          a Tamil voice. Hinglish works too. Pick a language to keep Jarvis on it, or just say “speak in Hindi”;
-          say “speak in my language” to go back to Auto. If Jarvis didn't catch a new language, type one
+          a Tamil voice. Hinglish works too. Pick a language to keep Azarvis on it, or just say “speak in Hindi”;
+          say “speak in my language” to go back to Auto. If Azarvis didn't catch a new language, type one
           sentence in it or say its name: the browser hears one language at a time.
         </p>
       </div>
@@ -134,7 +134,7 @@ export default function JarvisVoiceSettings() {
         <label className="check-row"><input type="checkbox" checked={x.depth} onChange={(e) => set({ depth: e.target.checked })} /> Deep tone (Jarvis weight)</label>
       </div>
       <div className="row wrap">
-        <button type="button" className="btn primary sm" onClick={test}><Icon name="volume" size="1em" /> Test Jarvis voice</button>
+        <button type="button" className="btn primary sm" onClick={test}><Icon name="volume" size="1em" /> Test Azarvis voice</button>
         <button type="button" className="btn sm" onClick={() => { saveVoiceExtras(DEFAULT_EXTRAS); setX(readVoiceExtras()); }}><Icon name="refresh" size="1em" /> Reset</button>
         <span className="muted small">Also turn up the volume on the device itself.</span>
       </div>

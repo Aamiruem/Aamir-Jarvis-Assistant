@@ -290,6 +290,7 @@ def test_friendly_errors():
 
 
 def test_new_key_in_env_file_is_picked_up_without_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude, "_refresh_keys", claude._read_env_keys)  # the real one, switched off in conftest.py
     env = tmp_path / ".env"
     env.write_text("ANTHROPIC_API_KEY=sk-ant-old\n")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)

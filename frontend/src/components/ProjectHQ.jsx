@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { toast } from '../ui.jsx';
+import { useAllTools } from '../simpleView.js';
 import { GITHUB_USER, LIVE_APPS } from '../siteLinks.js';
 import AiOffline, { isAiDown } from './AiOffline.jsx';
 import './ProjectHQ.css';
@@ -226,6 +227,7 @@ function ProjectForm({ initial, onSave, onCancel }) {
 }
 
 export default function ProjectHQ() {
+  const allTools = useAllTools();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState({}); // id -> 'check' | 'lighthouse'
@@ -314,7 +316,7 @@ export default function ProjectHQ() {
       await api.projectDelete(p.id);
       setOpen(null);
       load();
-      toast(`${p.name} removed from Project HQ (the project itself is untouched).`);
+      toast(`${p.name} removed from My projects (the project itself is untouched).`);
     } catch (e) {
       toast(e.message, 'error');
     }
@@ -324,7 +326,7 @@ export default function ProjectHQ() {
     if (error && isAiDown(error)) {
       return (
         <div className="hq">
-          <header className="hq-head"><div><h1>Project HQ</h1><p>Your live sites, APIs and repositories, checked for real.</p></div></header>
+          <header className="hq-head"><div><h1>My projects</h1><p>Your live sites, APIs and repositories, checked for real.</p></div></header>
           <AiOffline message={error} what="Checking your projects" onReady={load} />
           <section className="hq-offline">
             <h3>Your live projects <small>links work now; health checks start once the AI service is on</small></h3>
@@ -359,7 +361,7 @@ export default function ProjectHQ() {
     <div className="hq">
       <header className="hq-head">
         <div>
-          <h1>Project HQ</h1>
+          <h1>My projects</h1>
           <p>Your live sites, APIs and repositories, checked for real: uptime, security headers, SEO, Lighthouse, CI and tests.</p>
         </div>
         <div className="hq-actions">
@@ -378,11 +380,11 @@ export default function ProjectHQ() {
         ))}
       </div>
 
-      <div className="hq-connect">
+      {allTools && <div className="hq-connect">
         <span><i className={`dot ${data.keys.pagespeed ? 'on' : ''}`} /> Lighthouse: {data.keys.pagespeed ? 'API key set' : 'shared Google quota (add PAGESPEED_API_KEY if it runs out)'}</span>
         <span><i className={`dot ${data.keys.github ? 'on' : ''}`} /> GitHub: {data.keys.github ? 'token set' : 'public API, 60 checks/hour'}</span>
         <span><i className="dot" /> Search Console &amp; GA4 reports: not connected (needs Google sign-in). Tags found: GA4 on {gaSites}/{webSites}, verification on {gscSites}/{webSites} checked sites.</span>
-      </div>
+      </div>}
 
       <div className="hq-grid">
         {shown.map((p) => (
